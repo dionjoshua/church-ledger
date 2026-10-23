@@ -766,14 +766,29 @@ async function saveData() {
   }
 }
 
+function isMobileUserEditing() {
+  const active = document.activeElement;
+  if (active) {
+    const tag = (active.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || active.isContentEditable) {
+      return true;
+    }
+  }
+  const modal = document.getElementById('modal-backdrop');
+  if (modal && modal.style.display === 'flex') return true;
+  return false;
+}
+
 function startPolling() {
   if (pollIntervalPersonal) clearInterval(pollIntervalPersonal);
   pollIntervalPersonal = setInterval(() => {
+    if (isMobileUserEditing()) return;
     if (currentMode === 'personal') loadPersonalData(false);
   }, POLL_MS);
 
   if (pollIntervalChurch) clearInterval(pollIntervalChurch);
   pollIntervalChurch = setInterval(() => {
+    if (isMobileUserEditing()) return;
     if (currentMode === 'church') loadChurchData(false);
   }, POLL_MS);
 }

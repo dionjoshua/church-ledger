@@ -118,7 +118,7 @@ async function init() {
     // Initialize Theme (Default: Dark Theme)
     initTheme();
 
-    recalculateLedger();
+    recalculateLedger(true);
     updateTitheAutocompleteDatalists();
     setupEventListeners();
     switchView('dashboard');
@@ -272,14 +272,24 @@ async function initMobileAccessPanel() {
     };
     tryGetInfo();
 
-    // Listen for data changes from phone — reload everything
+    // Listen for data changes from phone — reload everything safely when user is not typing
     window.electronAPI.onRemoteDataUpdated(async () => {
       try {
+        const active = document.activeElement;
+        if (active) {
+          const tag = (active.tagName || '').toUpperCase();
+          if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || active.isContentEditable) {
+            return; // Do not wipe DOM or dismiss keyboard while user is typing!
+          }
+        }
+        const openModal = document.querySelector('.modal-backdrop.active');
+        if (openModal) return; // Do not wipe DOM while a modal dialog is open!
+
         db = await window.electronAPI.loadData();
-        recalculateLedger();
+        recalculateLedger(true); // Pass skipSave=true so remote reload doesn't re-push back
         renderGrid();
-        renderRoster();
-        renderGovernance();
+        if (typeof renderTenants === 'function') renderTenants();
+        if (typeof renderGovernance === 'function') renderGovernance();
         renderDashboard();
       } catch (err) {
         console.error('Remote data refresh failed:', err);
@@ -524,7 +534,7 @@ function getMonthKey(dateStr) {
 }
 
 // Recalculate Delta, Rolling Balance and accumulate Metrics
-function recalculateLedger() {
+function recalculateLedger(skipSave = false) {
   const keys = Object.keys(db.weeks).sort();
   let rollingBalance = 0;
   let totalCollections = 0;
@@ -705,17 +715,9 @@ function recalculateLedger() {
     operatingLosses: totalExpenses
   };
 
-  // Sync with main process database file
-  window.electronAPI.saveData(db);
-
-  // Firebase cloud sync (fire-and-forget) — push to cloud if URL is configured
-  const fbUrl = localStorage.getItem('church_ledger_firebase_url');
-  if (fbUrl) {
-    fetch(`${fbUrl.replace(/\/$/, '')}/data.json`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(db)
-    }).catch(() => { /* silent — offline or misconfigured */ });
+  if (!skipSave) {
+    // Sync with main process database file (or browser-bridge cloud sync)
+    window.electronAPI.saveData(db);
   }
 
   // Update UI Elements

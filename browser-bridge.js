@@ -152,7 +152,8 @@
       const isPersonal = profile === 'personal';
       const path = isPersonal ? '/personal_vault_data.json' : '/data.json';
 
-      localDataSnapshot = data;
+      localDataSnapshot = JSON.parse(JSON.stringify(data));
+      lastLocalSaveTime = Date.now();
       localStorage.setItem(`church_ledger_cache_${profile}`, JSON.stringify(data));
 
       // Push to Firebase Realtime Database
@@ -456,6 +457,53 @@
     windowClose: function () {}
   };
 
+  // Helper: Canonical JSON stringifier so Firebase alphabetical key sorting never causes false-positive diffs
+  function canonicalStringify(obj) {
+    if (obj === null || typeof obj !== 'object') {
+      return JSON.stringify(obj);
+    }
+    if (Array.isArray(obj)) {
+      return '[' + obj.map(canonicalStringify).join(',') + ']';
+    }
+    const keys = Object.keys(obj).sort();
+    return '{' + keys.map(k => JSON.stringify(k) + ':' + canonicalStringify(obj[k])).join(',') + '}';
+  }
+
+  // Helper: Check if the user is actively typing in an input, textarea, select, or has a modal open
+  let lastUserTypeTime = 0;
+  let lastLocalSaveTime = 0;
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', () => { lastUserTypeTime = Date.now(); }, true);
+    window.addEventListener('input', () => { lastUserTypeTime = Date.now(); }, true);
+    window.addEventListener('focusin', (e) => {
+      const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+        lastUserTypeTime = Date.now();
+      }
+    }, true);
+  }
+
+  function isUserActivelyEditing() {
+    const active = document.activeElement;
+    if (active) {
+      const tag = (active.tagName || '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || active.isContentEditable) {
+        // Ignore search input if not actively typed in the last 5s, otherwise protect any focused input!
+        return true;
+      }
+    }
+    // Also check if any modal is open
+    const activeModal = document.querySelector('.modal-backdrop.active, #modal-backdrop[style*="flex"]');
+    if (activeModal) return true;
+
+    // Grace period after typing or saving locally (6 seconds)
+    if (Date.now() - lastUserTypeTime < 6000) return true;
+    if (Date.now() - lastLocalSaveTime < 6000) return true;
+
+    return false;
+  }
+
   // ── Realtime Firebase Live Sync Listener ────────────────────────────────
   function startRealtimeSync() {
     const fbUrl = getFbUrl();
@@ -465,14 +513,15 @@
       sse = new EventSource(`${fbUrl}/data.json`);
       sse.addEventListener('put', (e) => {
         try {
+          if (isUserActivelyEditing()) return; // Never interrupt while user is typing!
           const parsed = JSON.parse(e.data);
           if (parsed && parsed.data && typeof parsed.data === 'object') {
-            const newJson = JSON.stringify(parsed.data);
-            const currentJson = JSON.stringify(localDataSnapshot);
-            if (newJson !== currentJson) {
+            const newCanon = canonicalStringify(parsed.data);
+            const currentCanon = canonicalStringify(localDataSnapshot);
+            if (newCanon !== currentCanon) {
               console.log('🔄 Live remote sync update received from cloud');
               localDataSnapshot = parsed.data;
-              localStorage.setItem(`church_ledger_cache_${getProfile()}`, newJson);
+              localStorage.setItem(`church_ledger_cache_${getProfile()}`, JSON.stringify(parsed.data));
               listeners.remoteDataUpdated.forEach(cb => {
                 try { cb(); } catch (err) {}
               });
@@ -496,23 +545,26 @@
     if (pollInterval) clearInterval(pollInterval);
     pollInterval = setInterval(async () => {
       if (document.hidden) return; // Save battery/data when tab in background
+      if (isUserActivelyEditing()) return; // Never interrupt or dismiss keyboard while user is typing!
+
       const fbUrl = getFbUrl();
       const profile = getProfile();
       const path = profile === 'personal' ? '/personal_vault_data.json' : '/data.json';
       try {
         const resp = await fetch(`${fbUrl}${path}?shallow=false`, {
-          signal: AbortSignal.timeout(4000),
+          signal: AbortSignal.timeout(5000),
           headers: { 'Cache-Control': 'no-cache' }
         });
         if (resp.ok) {
           const data = await resp.json();
           if (data && typeof data === 'object') {
-            const newJson = JSON.stringify(data);
-            const currentJson = JSON.stringify(localDataSnapshot);
-            if (newJson !== currentJson) {
+            if (isUserActivelyEditing()) return; // Re-check after network fetch completes
+            const newCanon = canonicalStringify(data);
+            const currentCanon = canonicalStringify(localDataSnapshot);
+            if (newCanon !== currentCanon) {
               console.log('🔄 Cloud polling update detected');
               localDataSnapshot = data;
-              localStorage.setItem(`church_ledger_cache_${profile}`, newJson);
+              localStorage.setItem(`church_ledger_cache_${profile}`, JSON.stringify(data));
               listeners.remoteDataUpdated.forEach(cb => {
                 try { cb(); } catch (err) {}
               });
@@ -520,7 +572,7 @@
           }
         }
       } catch (err) {}
-    }, 4000);
+    }, 8000);
   }
 
   // Start syncing once DOM is loaded
