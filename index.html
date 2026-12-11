@@ -15,6 +15,7 @@
     (function() {
       var t = localStorage.getItem('church_ledger_theme') || 'dark';
       if (t === 'dark') document.documentElement.classList.add('dark-theme');
+      if (navigator.userAgent.indexOf('Electron') === -1) document.documentElement.classList.add('is-web');
     })();
   </script>
 </head>
@@ -28,24 +29,24 @@
     </div>
     <div class="app-title">CHURCH LEDGER & REAL ESTATE VAULT</div>
     <div class="titlebar-actions">
-      <select id="profile-switcher" style="background: var(--light-slate); color: var(--velvet-black); border: 1px solid var(--subtle-slate); border-radius: 6px; padding: 4px 8px; font-size: 11px; font-weight: 700; outline: none; margin-right: 8px; cursor: pointer; font-family: inherit; height: 28px; vertical-align: middle;">
+      <select id="profile-switcher" class="profile-switcher" aria-label="Switch ledger profile">
         <option value="church">⛪ Redemption House (Church)</option>
         <option value="personal">👤 Personal Ledger</option>
       </select>
       <button class="btn btn-secondary btn-sm" id="btn-theme-toggle" onclick="toggleTheme()" title="Toggle Light/Dark Theme" style="display:inline-flex;align-items:center;gap:5px;padding:4px 9px;cursor:pointer;">
         <span id="theme-icon">🌙</span> <span id="theme-text" style="font-size:11px;">Dark</span>
       </button>
-      <button class="btn btn-secondary btn-sm" id="btn-backup">
+      <button class="btn btn-secondary btn-sm" id="btn-backup" title="Download a backup of the vault">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
-        Backup Vault
+        <span class="btn-label">Backup Vault</span>
       </button>
-      <button class="btn btn-secondary btn-sm" id="btn-import">
+      <button class="btn btn-secondary btn-sm" id="btn-import" title="Restore from a backup file">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" transform="rotate(180 12 12)"/></svg>
-        Import Backup
+        <span class="btn-label">Import Backup</span>
       </button>
-      <button class="btn btn-primary btn-sm" id="btn-export">
+      <button class="btn btn-primary btn-sm" id="btn-export" title="Export ledger to Excel">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-        Export to Excel
+        <span class="btn-label">Export to Excel</span>
       </button>
     </div>
   </header>
@@ -165,7 +166,7 @@
 
         <!-- Telemetry Cards -->
         <div class="telemetry-grid">
-          <div class="telemetry-card dual-metric">
+          <div class="telemetry-card dual-metric accent-vault">
             <div class="card-meta">GLOBAL VAULT BALANCE</div>
             <div class="split-metric">
               <div class="sub-metric">
@@ -180,17 +181,17 @@
             </div>
             <div class="card-desc" style="margin-top: 12px; font-size: 11px;">Total Net Capital separated by liquidity.</div>
           </div>
-          <div class="telemetry-card">
+          <div class="telemetry-card accent-income">
             <div class="card-meta">CUMULATIVE SUNDAY COLLECTIONS</div>
             <div class="card-value" id="metric-sunday-collections">Rs 0.00</div>
             <div class="card-desc">Tithes and General Offerings</div>
           </div>
-          <div class="telemetry-card">
+          <div class="telemetry-card accent-estate">
             <div class="card-meta">GROSS REAL ESTATE YIELD</div>
             <div class="card-value" id="metric-estate-yield">Rs 0.00</div>
             <div class="card-desc">Total Sub-leased Room Inflows</div>
           </div>
-          <div class="telemetry-card">
+          <div class="telemetry-card accent-expense">
             <div class="card-meta">TOTAL OPERATING EXPENSES</div>
             <div class="card-value" id="metric-operating-losses">Rs 0.00</div>
             <div class="card-desc">Facility Costs and Operational Outgoings</div>
@@ -221,7 +222,7 @@
             <p class="view-subtitle">Excel-fluid Sunday weekly cycles, sub-ledgers, and cascading reserves</p>
           </div>
           <div class="grid-actions">
-            <input type="text" class="input-search" id="grid-search" placeholder="Search date or description...">
+            <input type="search" class="input-search" id="grid-search" placeholder="Search date or description..." aria-label="Search ledger">
             <button class="btn btn-secondary" id="btn-add-column">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
               Add Column
@@ -293,6 +294,7 @@
               <label style="font-size: 12px; font-weight: 600; color: var(--apple-secondary); white-space: nowrap;">Base Monthly Rent (Rs)</label>
               <input type="number" id="landlord-base-rent" class="cell-editor" style="width: 130px; flex-shrink: 0;" placeholder="0.00">
             </div>
+            <div class="table-scroll">
             <table class="roster-table">
               <thead>
                 <tr>
@@ -307,6 +309,7 @@
                 <!-- Dynamically populated 12 months -->
               </tbody>
             </table>
+            </div>
           </div>
 
           <!-- Fixed Deposit Vault -->
@@ -321,6 +324,7 @@
                 Log Deposit
               </button>
             </div>
+            <div class="table-scroll">
             <table class="roster-table">
               <thead>
                 <tr>
@@ -335,6 +339,8 @@
               <tbody id="fd-vault-body">
                 <!-- Fixed deposits injected here -->
               </tbody>
+            </table>
+            </div>
           </div>
 
           <!-- Capital Loans & Deposits -->
@@ -349,6 +355,7 @@
                 Log Loan/Deposit
               </button>
             </div>
+            <div class="table-scroll">
             <table class="roster-table">
               <thead>
                 <tr>
@@ -365,6 +372,7 @@
                 <!-- Loans and deposits injected here -->
               </tbody>
             </table>
+            </div>
           </div>
         </div>
       </section>
@@ -376,7 +384,7 @@
     <div class="modal-card">
       <div class="modal-header">
         <h3 class="modal-title">Record Flow / Outgoing</h3>
-        <button class="modal-close-btn" id="modal-close-x">&times;</button>
+        <button class="modal-close-btn" id="modal-close-x" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         
@@ -448,7 +456,7 @@
     <div class="modal-card">
       <div class="modal-header">
         <h3 class="modal-title">Add Room / Tenant</h3>
-        <button class="modal-close-btn" id="modal-tenant-close-x">&times;</button>
+        <button class="modal-close-btn" id="modal-tenant-close-x" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <form id="tenant-form" class="modal-form">
@@ -474,7 +482,7 @@
     <div class="modal-card">
       <div class="modal-header">
         <h3 class="modal-title">Add Custom Column</h3>
-        <button class="modal-close-btn" id="modal-column-close-x">&times;</button>
+        <button class="modal-close-btn" id="modal-column-close-x" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <form id="column-form" class="modal-form">
@@ -504,7 +512,7 @@
     <div class="modal-card">
       <div class="modal-header">
         <h3 class="modal-title">Add Sunday Row</h3>
-        <button class="modal-close-btn" id="modal-row-close-x">&times;</button>
+        <button class="modal-close-btn" id="modal-row-close-x" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <form id="row-form" class="modal-form">
@@ -526,7 +534,7 @@
     <div class="modal-card">
       <div class="modal-header">
         <h3 class="modal-title">Log Fixed Deposit</h3>
-        <button class="modal-close-btn" id="modal-fd-close-x">&times;</button>
+        <button class="modal-close-btn" id="modal-fd-close-x" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <form id="fd-form" class="modal-form">
@@ -567,7 +575,7 @@
     <div class="modal-card">
       <div class="modal-header">
         <h3 class="modal-title" id="modal-loan-title">Log Capital Loan / Deposit</h3>
-        <button class="modal-close-btn" id="modal-loan-close-x">&times;</button>
+        <button class="modal-close-btn" id="modal-loan-close-x" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <form id="loan-form" class="modal-form">

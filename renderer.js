@@ -225,7 +225,7 @@ function applyProfileCustomizations() {
   // estate yield card (hide for personal)
   const estateCard = document.querySelector('.telemetry-grid .telemetry-card:nth-child(3)');
   if (estateCard) {
-    estateCard.style.display = isPersonal ? 'none' : 'block';
+    estateCard.style.display = isPersonal ? 'none' : '';
   }
   
   // expenses card
@@ -736,7 +736,7 @@ function updateTelemetryUI(metricsObj = db.metrics) {
   if (metricsObj.liquidAssets < 0) {
     metricLiquidAssets.style.color = 'var(--apple-red-solid)';
   } else {
-    metricLiquidAssets.style.color = 'var(--velvet-black)';
+    metricLiquidAssets.style.color = ''; // fall back to the theme's text colour
   }
 }
 
