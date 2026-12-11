@@ -6,10 +6,13 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Church Ledger">
-  <meta name="theme-color" content="#111118">
+  <meta name="theme-color" content="#07070a">
   <link rel="apple-touch-icon" href="mobile/icon-192.png">
   <link rel="icon" type="image/png" href="mobile/icon-192.png">
   <title>Church Administration & Real Estate Ledger</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,300..600&family=Geist:wght@300..700&family=Geist+Mono:wght@400..600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
   <script>
     (function() {
@@ -20,363 +23,394 @@
   </script>
 </head>
 <body>
-  <!-- Apple Frameless Window Titlebar -->
-  <header class="app-titlebar">
-    <div class="window-controls">
-      <button class="control-btn close" id="win-close" title="Close"></button>
-      <button class="control-btn minimize" id="win-minimize" title="Minimize"></button>
-      <button class="control-btn maximize" id="win-maximize" title="Maximize"></button>
-    </div>
-    <div class="app-title">CHURCH LEDGER & REAL ESTATE VAULT</div>
-    <div class="titlebar-actions">
-      <select id="profile-switcher" class="profile-switcher" aria-label="Switch ledger profile">
-        <option value="church">⛪ Redemption House (Church)</option>
-        <option value="personal">👤 Personal Ledger</option>
-      </select>
-      <button class="btn btn-secondary btn-sm" id="btn-theme-toggle" onclick="toggleTheme()" title="Toggle Light/Dark Theme" style="display:inline-flex;align-items:center;gap:5px;padding:4px 9px;cursor:pointer;">
-        <span id="theme-icon">🌙</span> <span id="theme-text" style="font-size:11px;">Dark</span>
-      </button>
-      <button class="btn btn-secondary btn-sm" id="btn-backup" title="Download a backup of the vault">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
-        <span class="btn-label">Backup Vault</span>
-      </button>
-      <button class="btn btn-secondary btn-sm" id="btn-import" title="Restore from a backup file">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" transform="rotate(180 12 12)"/></svg>
-        <span class="btn-label">Import Backup</span>
-      </button>
-      <button class="btn btn-primary btn-sm" id="btn-export" title="Export ledger to Excel">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-        <span class="btn-label">Export to Excel</span>
-      </button>
-    </div>
-  </header>
+  <!-- Ambient animated background -->
+  <div class="ambient" aria-hidden="true">
+    <span class="orb orb-1"></span>
+    <span class="orb orb-2"></span>
+    <span class="orb orb-3"></span>
+    <span class="grain"></span>
+  </div>
 
-  <div class="app-container">
-    <!-- Sidebar Navigation -->
+  <div class="app-shell">
+    <!-- ───────── Sidebar ───────── -->
     <aside class="app-sidebar">
-      <nav class="sidebar-nav">
+      <div class="brand">
+        <img class="brand-mark" src="mobile/icon-192.png" alt="">
+        <div class="brand-text">
+          <span class="brand-name">Redemption</span>
+          <span class="brand-sub">House Ledger</span>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" aria-label="Main">
         <div class="nav-section-title">COMMAND CENTER</div>
         <button class="nav-item active" data-view="dashboard">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
           Dashboard Analytics
         </button>
         <button class="nav-item" data-view="grid">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
           Master Ledger Grid
         </button>
         <button class="nav-item" data-view="tenants">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
           Room & Tenant Setup
         </button>
         <button class="nav-item" data-view="governance">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
           Financial Governance
         </button>
       </nav>
 
       <div class="sidebar-footer">
-        <!-- Mobile Access Panel -->
+        <!-- Devices & sync (shown by the app once the local server / cloud info is ready) -->
         <div class="mobile-access-panel" id="mobile-access-panel" style="display:none;">
-          <div style="font-size: 10px; font-weight: 700; letter-spacing: 1.2px; color: #7c7cff; margin-bottom: 10px; text-align: center;">MOBILE ACCESS</div>
-          <div id="qr-code-container" style="display: flex; justify-content: center; margin-bottom: 10px;">
-            <img id="qr-code-img" src="" alt="QR Code" style="width: 120px; height: 120px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.08);"/>
-          </div>
-          <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 8px;">
-            <input type="text" id="server-url-display" readonly style="flex: 1; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; color: #f0f0f5; font-size: 11px; font-weight: 600; padding: 6px 10px; font-family: 'SF Mono', 'Fira Code', monospace; outline: none; cursor: text;">
-            <button id="btn-copy-url" class="btn btn-secondary btn-sm" style="padding: 5px 8px; font-size: 10px; white-space: nowrap;" title="Copy URL">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-            </button>
-          </div>
-          <div style="font-size: 10px; color: #56566a; text-align: center; line-height: 1.4;">Scan QR or enter URL on phone<br/>Same WiFi network required</div>
+          <details class="devices-panel">
+            <summary>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2.5"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+              Devices &amp; Sync
+              <svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+            </summary>
 
-          <!-- Firebase Cloud Sync -->
-          <div style="margin-top:12px;border-top:1px solid rgba(255,255,255,0.07);padding-top:10px;">
-            <div style="font-size:9px;font-weight:700;letter-spacing:1px;color:#7c7cff;margin-bottom:6px;">☁️ CLOUD SYNC (OPTIONAL)</div>
-            <input type="url" id="firebase-url-input" placeholder="Firebase DB URL..." style="width:100%;box-sizing:border-box;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.08);border-radius:6px;color:#f0f0f5;font-size:10px;padding:6px 8px;outline:none;margin-bottom:4px;font-family:monospace;">
-            <button onclick="saveFirebaseUrl()" style="width:100%;background:rgba(108,108,255,0.2);border:1px solid rgba(108,108,255,0.3);border-radius:5px;color:#9c9cff;font-size:10px;font-weight:700;padding:5px;cursor:pointer;">Save Firebase URL</button>
-            <div id="firebase-url-status" style="font-size:9px;color:#56566a;text-align:center;margin-top:4px;"></div>
-          </div>
-
-          <!-- Church Mobile PIN -->
-          <div style="margin-top:10px;border-top:1px solid rgba(255,255,255,0.07);padding-top:10px;">
-            <div style="font-size:9px;font-weight:700;letter-spacing:1px;color:#f0c040;margin-bottom:6px;">🔐 CHURCH MOBILE PIN</div>
-            <div style="font-size:9px;color:#56566a;margin-bottom:6px;">Phones must enter this PIN to access church data.</div>
-            <input type="password" id="church-pin-input" placeholder="Enter PIN (default: 1234)" maxlength="8"
-              style="width:100%;box-sizing:border-box;background:rgba(255,255,255,0.06);border:1px solid rgba(240,192,64,0.2);border-radius:6px;color:#f0f0f5;font-size:14px;font-weight:700;padding:6px 8px;outline:none;margin-bottom:4px;letter-spacing:4px;text-align:center;">
-            <button onclick="saveChurchPin()" style="width:100%;background:rgba(240,192,64,0.15);border:1px solid rgba(240,192,64,0.3);border-radius:5px;color:#f0c040;font-size:10px;font-weight:700;padding:5px;cursor:pointer;">Set Church PIN 🔐</button>
-            <div id="church-pin-status" style="font-size:9px;color:#56566a;text-align:center;margin-top:4px;"></div>
-          </div>
-
-          <!-- Personal Profiles Monitor -->
-          <div style="margin-top:10px;border-top:1px solid rgba(255,255,255,0.07);padding-top:10px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-              <div style="font-size:9px;font-weight:700;letter-spacing:1px;color:#4ecb71;">👥 PERSONAL PROFILES</div>
-              <button onclick="refreshPersonalProfiles()" style="background:none;border:none;color:#4ecb71;font-size:9px;cursor:pointer;padding:0;">↻ Refresh</button>
+            <div class="panel-block">
+              <div class="panel-label">Mobile access</div>
+              <div id="qr-code-container" class="qr-wrap">
+                <img id="qr-code-img" src="" alt="QR code for mobile access"/>
+              </div>
+              <div class="copy-row">
+                <input type="text" id="server-url-display" class="mono-field" readonly aria-label="Mobile access URL">
+                <button id="btn-copy-url" class="icon-btn" title="Copy URL" aria-label="Copy URL">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                </button>
+              </div>
+              <div class="panel-hint">Scan the QR or enter the URL on a phone on the same Wi-Fi.</div>
             </div>
-            <div id="personal-profiles-list" style="font-size:9px;color:#56566a;">Click Refresh to load profiles...</div>
-          </div>
 
-          <!-- Admin Requests Monitor -->
-          <div id="admin-requests-section" style="display:none;margin-top:10px;border-top:1px solid rgba(255,255,255,0.07);padding-top:10px;">
-            <div style="font-size:9px;font-weight:700;letter-spacing:1px;color:#ff9f0a;margin-bottom:6px;">🛡️ PENDING ADMIN REQUESTS</div>
-            <div id="admin-requests-list" style="font-size:9px;color:#56566a;"></div>
-          </div>
+            <div class="panel-block">
+              <div class="panel-label">Cloud sync</div>
+              <input type="url" id="firebase-url-input" class="mono-field" placeholder="Firebase DB URL…" aria-label="Firebase database URL">
+              <button class="panel-btn" onclick="saveFirebaseUrl()">Save Firebase URL</button>
+              <div id="firebase-url-status" class="panel-status"></div>
+            </div>
+
+            <div class="panel-block">
+              <div class="panel-label gold">Church mobile PIN</div>
+              <div class="panel-hint">Phones must enter this PIN to access church data.</div>
+              <input type="password" id="church-pin-input" class="pin-field" placeholder="Enter PIN" maxlength="8" aria-label="Church mobile PIN">
+              <button class="panel-btn gold" onclick="saveChurchPin()">Set Church PIN</button>
+              <div id="church-pin-status" class="panel-status"></div>
+            </div>
+
+            <div class="panel-block">
+              <div class="panel-label-row">
+                <div class="panel-label green">Personal profiles</div>
+                <button class="link-btn" onclick="refreshPersonalProfiles()">↻ Refresh</button>
+              </div>
+              <div id="personal-profiles-list" class="panel-list">Click Refresh to load profiles…</div>
+            </div>
+
+            <div id="admin-requests-section" class="panel-block" style="display:none;">
+              <div class="panel-label orange">Pending admin requests</div>
+              <div id="admin-requests-list" class="panel-list"></div>
+            </div>
+          </details>
         </div>
 
         <div class="vault-status">
           <span class="status-indicator online"></span>
-          <span class="status-text">OFFLINE LOCAL VAULT SECURE</span>
+          <span class="status-text">VAULT SECURE</span>
         </div>
-        <div class="app-version">Version 1.0.0 (Windows)</div>
+        <div class="app-version">Version 2.0 · Sanctuary</div>
       </div>
     </aside>
 
-    <!-- Main View Window -->
-    <main class="app-main-viewport">
-      
-      <!-- VIEW 1: EXECUTIVE ANALYTICS COMMAND CENTER -->
-      <section id="view-dashboard" class="view-pane active">
-        <div class="view-header flex-header" style="justify-content: space-between; align-items: center;">
-          <div>
-            <h1 class="view-title">Executive Analytics</h1>
-            <p class="view-subtitle">Ministry capital streams and facility yield overview</p>
-          </div>
-          <div class="header-actions">
-            <select id="analytics-filter" class="cell-editor" style="width: 180px; padding: 6px 12px;">
-              <option value="all">All Time (2026)</option>
-              <option value="q1">Q1 (Jan - Mar)</option>
-              <option value="q2">Q2 (Apr - Jun)</option>
-              <option value="q3">Q3 (Jul - Sep)</option>
-              <option value="q4">Q4 (Oct - Dec)</option>
-              <option value="01">January</option>
-              <option value="02">February</option>
-              <option value="03">March</option>
-              <option value="04">April</option>
-              <option value="05">May</option>
-              <option value="06">June</option>
-              <option value="07">July</option>
-              <option value="08">August</option>
-              <option value="09">September</option>
-              <option value="10">October</option>
-              <option value="11">November</option>
-              <option value="12">December</option>
-            </select>
-          </div>
+    <!-- ───────── Main column ───────── -->
+    <div class="app-main">
+      <header class="app-titlebar">
+        <div class="window-controls">
+          <button class="control-btn close" id="win-close" title="Close" aria-label="Close window"></button>
+          <button class="control-btn minimize" id="win-minimize" title="Minimize" aria-label="Minimize window"></button>
+          <button class="control-btn maximize" id="win-maximize" title="Maximize" aria-label="Maximize window"></button>
         </div>
-
-        <!-- Telemetry Cards -->
-        <div class="telemetry-grid">
-          <div class="telemetry-card dual-metric accent-vault">
-            <div class="card-meta">GLOBAL VAULT BALANCE</div>
-            <div class="split-metric">
-              <div class="sub-metric">
-                <span class="sub-label">Spendable Liquid Assets</span>
-                <span class="card-value" id="metric-liquid-assets">Rs 0.00</span>
-                <span id="metric-period-assets" style="font-size: 11px; font-weight: 600; color: var(--apple-secondary); display: none; margin-top: 4px;"></span>
-              </div>
-              <div class="sub-metric fixed-reserves">
-                <span class="sub-label">Permanent Fixed Reserves</span>
-                <span class="card-value" id="metric-fixed-reserves">Rs 0.00</span>
-              </div>
-            </div>
-            <div class="card-desc" style="margin-top: 12px; font-size: 11px;">Total Net Capital separated by liquidity.</div>
-          </div>
-          <div class="telemetry-card accent-income">
-            <div class="card-meta">CUMULATIVE SUNDAY COLLECTIONS</div>
-            <div class="card-value" id="metric-sunday-collections">Rs 0.00</div>
-            <div class="card-desc">Tithes and General Offerings</div>
-          </div>
-          <div class="telemetry-card accent-estate">
-            <div class="card-meta">GROSS REAL ESTATE YIELD</div>
-            <div class="card-value" id="metric-estate-yield">Rs 0.00</div>
-            <div class="card-desc">Total Sub-leased Room Inflows</div>
-          </div>
-          <div class="telemetry-card accent-expense">
-            <div class="card-meta">TOTAL OPERATING EXPENSES</div>
-            <div class="card-value" id="metric-operating-losses">Rs 0.00</div>
-            <div class="card-desc">Facility Costs and Operational Outgoings</div>
-          </div>
+        <div class="titlebar-context">
+          <div class="app-title">CHURCH LEDGER & REAL ESTATE VAULT</div>
         </div>
-
-        <!-- SVG Chart Panel -->
-        <div class="chart-panel">
-          <div class="chart-header">
-            <h2 class="panel-section-title">Capital Flows: Revenue Gains vs Operating Expenses</h2>
-            <div class="chart-legends">
-              <span class="legend-item"><span class="legend-dot color-revenue"></span>Weekly Collections (Inflows)</span>
-              <span class="legend-item"><span class="legend-dot color-expense"></span>Weekly Expenses (Outflows)</span>
-            </div>
-          </div>
-          <div class="chart-container" id="dashboard-chart-container">
-            <!-- Dynamic SVG chart will be rendered here -->
-            <svg id="dashboard-svg-chart" width="100%" height="320" style="display: block;"></svg>
-          </div>
-        </div>
-      </section>
-
-      <!-- VIEW 2: SUNDAY-BY-SUNDAY MASTER GRID WORKSPACE -->
-      <section id="view-grid" class="view-pane">
-        <div class="view-header flex-header">
-          <div>
-            <h1 class="view-title">Master Ledger Grid</h1>
-            <p class="view-subtitle">Excel-fluid Sunday weekly cycles, sub-ledgers, and cascading reserves</p>
-          </div>
-          <div class="grid-actions">
-            <input type="search" class="input-search" id="grid-search" placeholder="Search date or description..." aria-label="Search ledger">
-            <button class="btn btn-secondary" id="btn-add-column">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-              Add Column
-            </button>
-            <button class="btn btn-primary" id="btn-add-sunday">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-              Add Row
-            </button>
-          </div>
-        </div>
-
-        <div class="grid-table-container">
-          <table class="excel-grid" id="main-ledger-grid">
-            <thead>
-              <tr id="grid-header-row">
-                <!-- Column headers will be dynamically inserted here -->
-              </tr>
-            </thead>
-            <tbody id="grid-body">
-              <!-- Chronological Sunday Rows will be inserted here -->
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- VIEW 3: ROOM & TENANT SETUP -->
-      <section id="view-tenants" class="view-pane">
-        <div class="view-header flex-header">
-          <div>
-            <h1 class="view-title">Room & Tenant Setup</h1>
-            <p class="view-subtitle">Define structural sub-leases and monthly base fee rentals</p>
-          </div>
-          <button class="btn btn-primary" id="btn-add-tenant-config">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            Add New Room/Tenant
+        <div class="titlebar-actions">
+          <select id="profile-switcher" class="profile-switcher" aria-label="Switch ledger profile">
+            <option value="church">⛪ Redemption House (Church)</option>
+            <option value="personal">👤 Personal Ledger</option>
+          </select>
+          <button class="btn btn-ghost btn-sm theme-toggle" id="btn-theme-toggle" onclick="toggleTheme()" title="Toggle light / dark theme">
+            <span id="theme-icon">🌙</span> <span id="theme-text">Dark</span>
+          </button>
+          <button class="btn btn-ghost btn-sm" id="btn-backup" title="Download a backup of the vault">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
+            <span class="btn-label">Backup</span>
+          </button>
+          <button class="btn btn-ghost btn-sm" id="btn-import" title="Restore from a backup file">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+            <span class="btn-label">Import</span>
+          </button>
+          <button class="btn btn-primary btn-sm" id="btn-export" title="Export ledger to Excel">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            <span class="btn-label">Export Excel</span>
           </button>
         </div>
+      </header>
 
-        <div class="panel-card">
-          <table class="settings-table">
-            <thead>
-              <tr>
-                <th>Occupant / Room Name</th>
-                <th>Monthly Base Lease Rate (Rs)</th>
-                <th>Identifier/Key</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody id="tenant-settings-body">
-              <!-- Dynamic Roster Config Rows -->
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <main class="app-main-viewport">
 
-      <!-- VIEW 4: FINANCIAL GOVERNANCE -->
-      <section id="view-governance" class="view-pane">
-        <div class="view-header">
-          <h1 class="view-title">Financial Governance</h1>
-          <p class="view-subtitle">Landlord Lease ledgers and Fixed Deposit repositories</p>
-        </div>
-
-        <div class="governance-grid">
-          <!-- Building Lease Ledger -->
-          <div class="gov-card">
-            <div class="card-meta">BUILDING LEASE LEDGER</div>
-            <p class="view-subtitle" style="margin-bottom: 12px;">Monthly rent payments to primary landlord</p>
-            <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 16px; flex-wrap: nowrap;">
-              <label style="font-size: 12px; font-weight: 600; color: var(--apple-secondary); white-space: nowrap;">Base Monthly Rent (Rs)</label>
-              <input type="number" id="landlord-base-rent" class="cell-editor" style="width: 130px; flex-shrink: 0;" placeholder="0.00">
+        <!-- VIEW 1: DASHBOARD -->
+        <section id="view-dashboard" class="view-pane active">
+          <div class="view-header flex-header">
+            <div>
+              <div class="eyebrow">Overview</div>
+              <h1 class="view-title">Executive <em>Analytics</em></h1>
+              <p class="view-subtitle">Ministry capital streams and facility yield at a glance</p>
             </div>
-            <div class="table-scroll">
-            <table class="roster-table">
-              <thead>
-                <tr>
-                  <th>Month</th>
-                  <th>Total Due</th>
-                  <th>Amount Paid</th>
-                  <th>Remaining</th>
-                  <th style="text-align: right;">Status</th>
-                </tr>
-              </thead>
-              <tbody id="landlord-ledger-body">
-                <!-- Dynamically populated 12 months -->
-              </tbody>
-            </table>
+            <div class="header-actions">
+              <label class="select-wrap">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                <select id="analytics-filter" class="field" aria-label="Period">
+                  <option value="all">All Time (2026)</option>
+                  <option value="q1">Q1 (Jan - Mar)</option>
+                  <option value="q2">Q2 (Apr - Jun)</option>
+                  <option value="q3">Q3 (Jul - Sep)</option>
+                  <option value="q4">Q4 (Oct - Dec)</option>
+                  <option value="01">January</option>
+                  <option value="02">February</option>
+                  <option value="03">March</option>
+                  <option value="04">April</option>
+                  <option value="05">May</option>
+                  <option value="06">June</option>
+                  <option value="07">July</option>
+                  <option value="08">August</option>
+                  <option value="09">September</option>
+                  <option value="10">October</option>
+                  <option value="11">November</option>
+                  <option value="12">December</option>
+                </select>
+              </label>
             </div>
           </div>
 
-          <!-- Fixed Deposit Vault -->
-          <div class="gov-card">
-            <div class="flex-header" style="margin-bottom: 16px;">
-              <div>
-                <div class="card-meta">FIXED DEPOSIT REPOSITORY</div>
-                <span class="sub-label">Locked non-liquid capital reserves</span>
+          <!-- KPI cards (order matters: the app relabels them by position) -->
+          <div class="telemetry-grid">
+            <div class="telemetry-card dual-metric hero-card">
+              <div class="hero-glow" aria-hidden="true"></div>
+              <div class="card-meta">GLOBAL VAULT BALANCE</div>
+              <div class="split-metric">
+                <div class="sub-metric">
+                  <span class="sub-label">Spendable Liquid Assets</span>
+                  <span class="card-value" id="metric-liquid-assets">Rs 0.00</span>
+                  <span id="metric-period-assets" class="period-note" style="display: none;"></span>
+                </div>
+                <div class="sub-metric fixed-reserves">
+                  <span class="sub-label">Permanent Fixed Reserves</span>
+                  <span class="card-value" id="metric-fixed-reserves">Rs 0.00</span>
+                </div>
               </div>
-              <button class="btn btn-primary" id="btn-add-fd">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                Log Deposit
+              <div class="card-desc">Total Net Capital separated by liquidity.</div>
+            </div>
+            <div class="telemetry-card accent-income">
+              <div class="card-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg></div>
+              <div class="card-meta">CUMULATIVE SUNDAY COLLECTIONS</div>
+              <div class="card-value" id="metric-sunday-collections">Rs 0.00</div>
+              <div class="card-desc">Tithes and General Offerings</div>
+            </div>
+            <div class="telemetry-card accent-estate">
+              <div class="card-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg></div>
+              <div class="card-meta">GROSS REAL ESTATE YIELD</div>
+              <div class="card-value" id="metric-estate-yield">Rs 0.00</div>
+              <div class="card-desc">Total Sub-leased Room Inflows</div>
+            </div>
+            <div class="telemetry-card accent-expense">
+              <div class="card-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 18 13.5 8.5 8.5 13.5 1 6"/><polyline points="17 18 23 18 23 12"/></svg></div>
+              <div class="card-meta">TOTAL OPERATING EXPENSES</div>
+              <div class="card-value" id="metric-operating-losses">Rs 0.00</div>
+              <div class="card-desc">Facility Costs and Operational Outgoings</div>
+            </div>
+          </div>
+
+          <!-- Chart -->
+          <div class="chart-panel">
+            <div class="chart-header">
+              <div>
+                <div class="eyebrow small">Capital flows</div>
+                <h2 class="panel-section-title">Revenue vs Operating Expenses</h2>
+              </div>
+              <div class="chart-legends">
+                <span class="legend-item"><span class="legend-dot color-revenue"></span>Weekly Collections</span>
+                <span class="legend-item"><span class="legend-dot color-expense"></span>Weekly Expenses</span>
+              </div>
+            </div>
+            <div class="chart-container" id="dashboard-chart-container">
+              <svg id="dashboard-svg-chart" width="100%" height="320" style="display: block;"></svg>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: MASTER GRID -->
+        <section id="view-grid" class="view-pane">
+          <div class="view-header flex-header">
+            <div>
+              <div class="eyebrow">Weekly cycles</div>
+              <h1 class="view-title">Master <em>Ledger</em></h1>
+              <p class="view-subtitle">Sunday-by-Sunday collections, sub-ledgers and cascading balances</p>
+            </div>
+            <div class="grid-actions">
+              <label class="search-wrap">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="search" class="input-search" id="grid-search" placeholder="Search date or description…" aria-label="Search ledger">
+              </label>
+              <button class="btn btn-secondary" id="btn-add-column">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                Column
+              </button>
+              <button class="btn btn-primary" id="btn-add-sunday">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                Add Sunday
               </button>
             </div>
-            <div class="table-scroll">
-            <table class="roster-table">
-              <thead>
-                <tr>
-                  <th>Institution</th>
-                  <th>Principal</th>
-                  <th>Maturity</th>
-                  <th>Interest</th>
-                  <th>Notes</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody id="fd-vault-body">
-                <!-- Fixed deposits injected here -->
-              </tbody>
-            </table>
-            </div>
           </div>
 
-          <!-- Capital Loans & Deposits -->
-          <div class="gov-card">
-            <div class="flex-header" style="margin-bottom: 16px;">
-              <div>
-                <div class="card-meta">CAPITAL LOANS & DEPOSITS</div>
-                <span class="sub-label">Refundable leases, security deposits, and church loans</span>
-              </div>
-              <button class="btn btn-primary" id="btn-add-loan">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                Log Loan/Deposit
-              </button>
-            </div>
-            <div class="table-scroll">
-            <table class="roster-table">
+          <div class="grid-table-container">
+            <table class="excel-grid" id="main-ledger-grid">
               <thead>
-                <tr>
-                  <th>Title</th>
-                  <th>Type</th>
-                  <th>Total Target</th>
-                  <th>Paid So Far</th>
-                  <th>Balance</th>
-                  <th>Notes</th>
-                  <th></th>
-                </tr>
+                <tr id="grid-header-row"></tr>
               </thead>
-              <tbody id="loan-vault-body">
-                <!-- Loans and deposits injected here -->
-              </tbody>
+              <tbody id="grid-body"></tbody>
             </table>
+          </div>
+        </section>
+
+        <!-- VIEW 3: ROOMS & TENANTS -->
+        <section id="view-tenants" class="view-pane">
+          <div class="view-header flex-header">
+            <div>
+              <div class="eyebrow">Real estate</div>
+              <h1 class="view-title">Rooms &amp; <em>Tenants</em></h1>
+              <p class="view-subtitle">Sub-leases and their monthly base rental fees</p>
+            </div>
+            <button class="btn btn-primary" id="btn-add-tenant-config">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              Add Room / Tenant
+            </button>
+          </div>
+
+          <div class="panel-card">
+            <div class="table-scroll">
+              <table class="settings-table">
+                <thead>
+                  <tr>
+                    <th>Occupant / Room</th>
+                    <th>Monthly Base Rate (Rs)</th>
+                    <th>Identifier</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="tenant-settings-body"></tbody>
+              </table>
             </div>
           </div>
-        </div>
-      </section>
-    </main>
+        </section>
+
+        <!-- VIEW 4: GOVERNANCE -->
+        <section id="view-governance" class="view-pane">
+          <div class="view-header">
+            <div class="eyebrow">Stewardship</div>
+            <h1 class="view-title">Financial <em>Governance</em></h1>
+            <p class="view-subtitle">Landlord lease, fixed deposits, loans and refundable deposits</p>
+          </div>
+
+          <div class="governance-grid">
+            <div class="gov-card gov-lease">
+              <div class="gov-head">
+                <div>
+                  <div class="card-meta">BUILDING LEASE LEDGER</div>
+                  <span class="sub-label">Monthly rent payments to the primary landlord</span>
+                </div>
+                <label class="inline-field">
+                  <span>Base rent (Rs)</span>
+                  <input type="number" id="landlord-base-rent" class="field" placeholder="0.00">
+                </label>
+              </div>
+              <div class="table-scroll">
+                <table class="roster-table">
+                  <thead>
+                    <tr>
+                      <th>Month</th>
+                      <th>Total Due</th>
+                      <th>Amount Paid</th>
+                      <th>Remaining</th>
+                      <th style="text-align: right;">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="landlord-ledger-body"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="gov-card">
+              <div class="gov-head">
+                <div>
+                  <div class="card-meta">FIXED DEPOSIT REPOSITORY</div>
+                  <span class="sub-label">Locked, non-liquid capital reserves</span>
+                </div>
+                <button class="btn btn-primary btn-sm" id="btn-add-fd">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  Log Deposit
+                </button>
+              </div>
+              <div class="table-scroll">
+                <table class="roster-table">
+                  <thead>
+                    <tr>
+                      <th>Institution</th>
+                      <th>Principal</th>
+                      <th>Maturity</th>
+                      <th>Interest</th>
+                      <th>Notes</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="fd-vault-body"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="gov-card">
+              <div class="gov-head">
+                <div>
+                  <div class="card-meta">CAPITAL LOANS & DEPOSITS</div>
+                  <span class="sub-label">Refundable leases, security deposits and church loans</span>
+                </div>
+                <button class="btn btn-primary btn-sm" id="btn-add-loan">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  Log Loan / Deposit
+                </button>
+              </div>
+              <div class="table-scroll">
+                <table class="roster-table">
+                  <thead>
+                    <tr>
+                      <th>Title</th>
+                      <th>Type</th>
+                      <th>Total Target</th>
+                      <th>Paid So Far</th>
+                      <th>Balance</th>
+                      <th>Notes</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="loan-vault-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
   </div>
 
   <!-- POPUP MODAL: ADD TRANSACTION (Apple Settings style Card) -->

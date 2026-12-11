@@ -1687,10 +1687,10 @@ function buildSubLedgerContainer(dateKey) {
     const panelDenoms = document.createElement('div');
     panelDenoms.className = 'sub-panel';
     panelDenoms.innerHTML = `
-      <h3 class="sub-panel-title" style="border-bottom:1px solid #3e5b38;padding-bottom:6px;color:#3e5b38;font-weight:700;">Currency Denomination (LKR)</h3>
+      <h3 class="sub-panel-title" style="border-bottom:1px solid var(--table-head);padding-bottom:6px;color:var(--table-head);font-weight:700;">Currency Denomination (LKR)</h3>
       <table class="collections-table denom-table">
         <thead>
-          <tr style="background-color:#3e5b38;">
+          <tr style="background-color:var(--table-head);">
             <th style="color:white;padding:6px 10px;">Notes</th>
             <th style="color:white;padding:6px 10px;width:100px;">Count</th>
             <th style="color:white;padding:6px 10px;text-align:right;">Rupees</th>
@@ -1698,7 +1698,7 @@ function buildSubLedgerContainer(dateKey) {
         </thead>
         <tbody></tbody>
       </table>
-      <div style="display:flex;justify-content:space-between;font-weight:700;margin-top:12px;font-size:12px;padding:4px 8px;background-color:#e8f4e5;border-radius:4px;color:#248a3d;">
+      <div style="display:flex;justify-content:space-between;font-weight:700;margin-top:12px;font-size:12px;padding:4px 8px;background-color:var(--positive-soft);border-radius:4px;color:var(--apple-green-text);">
         <span>CASH SUB TOTAL:</span>
         <span class="cash-subtotal-val">Rs 0.00</span>
       </div>
@@ -1747,10 +1747,10 @@ function buildSubLedgerContainer(dateKey) {
     panelCheques.className = 'sub-panel';
     panelCheques.style.marginTop = '16px';
     panelCheques.innerHTML = `
-      <h3 class="sub-panel-title" style="border-bottom:1px solid #3e5b38;padding-bottom:6px;color:#3e5b38;font-weight:700;">Cheques Register</h3>
+      <h3 class="sub-panel-title" style="border-bottom:1px solid var(--table-head);padding-bottom:6px;color:var(--table-head);font-weight:700;">Cheques Register</h3>
       <table class="collections-table cheques-table">
         <thead>
-          <tr style="background-color:#3e5b38;">
+          <tr style="background-color:var(--table-head);">
             <th style="color:white;padding:6px 10px;">Cheque #</th>
             <th style="color:white;padding:6px 10px;">Bank</th>
             <th style="color:white;padding:6px 10px;width:120px;text-align:right;">Amount (Rs)</th>
@@ -1760,7 +1760,7 @@ function buildSubLedgerContainer(dateKey) {
         <tbody class="cheques-tbody"></tbody>
       </table>
       <button class="btn btn-secondary btn-sm btn-add-cheque" style="margin-top:10px;">+ Add Cheque Row</button>
-      <div style="display:flex;justify-content:space-between;font-weight:700;margin-top:12px;font-size:12px;padding:4px 8px;background-color:#e8f4e5;border-radius:4px;color:#248a3d;">
+      <div style="display:flex;justify-content:space-between;font-weight:700;margin-top:12px;font-size:12px;padding:4px 8px;background-color:var(--positive-soft);border-radius:4px;color:var(--apple-green-text);">
         <span>CHEQUE SUB TOTAL:</span>
         <span class="cheque-subtotal-val">Rs 0.00</span>
       </div>
@@ -1875,10 +1875,10 @@ function buildSubLedgerContainer(dateKey) {
     const labelDelta = isPersonal ? 'UNCATEGORIZED INFLOW (A - B):' : 'LOOSE OFFERINGS (A - B):';
 
     panelFunds.innerHTML = `
-      <h3 class="sub-panel-title" style="border-bottom:1px solid #3e5b38;padding-bottom:6px;color:#3e5b38;font-weight:700;">${panelTitle}</h3>
+      <h3 class="sub-panel-title" style="border-bottom:1px solid var(--table-head);padding-bottom:6px;color:var(--table-head);font-weight:700;">${panelTitle}</h3>
       <table class="collections-table designated-table">
         <thead>
-          <tr style="background-color:#3e5b38;">
+          <tr style="background-color:var(--table-head);">
             <th style="color:white;padding:6px 10px;">Description / Name</th>
             <th style="color:white;padding:6px 10px;">Category</th>
             <th style="color:white;padding:6px 10px;width:120px;text-align:right;">Amount (Rs)</th>
@@ -1898,9 +1898,9 @@ function buildSubLedgerContainer(dateKey) {
           <span>${labelTotalB}</span>
           <span class="tithe-total-val" style="font-weight:700;">Rs 0.00</span>
         </div>
-        <div style="display:flex;justify-content:space-between;font-weight:800;font-size:13px;padding:8px 10px;background-color:#e8f4e5;border-radius:6px;border:1px solid #248a3d;margin-top:8px;">
-          <span style="color:#248a3d;">${labelDelta}</span>
-          <span class="loose-offering-val" style="color:#248a3d;">Rs 0.00</span>
+        <div style="display:flex;justify-content:space-between;font-weight:800;font-size:13px;padding:8px 10px;background-color:var(--positive-soft);border-radius:6px;border:1px solid var(--apple-green-text);margin-top:8px;">
+          <span style="color:var(--apple-green-text);">${labelDelta}</span>
+          <span class="loose-offering-val" style="color:var(--apple-green-text);">Rs 0.00</span>
         </div>
       </div>
       
@@ -2048,7 +2048,7 @@ function buildSubLedgerContainer(dateKey) {
       if (looseOffEl) {
         looseOffEl.textContent = formatCurrency(looseOffering);
         if (looseOffering >= 0) {
-          looseOffEl.style.color = '#248a3d';
+          looseOffEl.style.color = 'var(--apple-green-text)';
         } else {
           looseOffEl.style.color = 'var(--apple-red-solid)';
         }
@@ -2142,8 +2142,8 @@ function buildSubLedgerContainer(dateKey) {
         const dropMicro = document.createElement('div');
         dropMicro.className = 'receipt-drop-micro';
         dropMicro.textContent = 'Drop receipt file here';
-        dropMicro.addEventListener('dragover', (e) => { e.preventDefault(); dropMicro.style.borderColor = 'var(--velvet-black)'; dropMicro.style.backgroundColor = '#e9e9eb'; });
-        dropMicro.addEventListener('dragleave', () => { dropMicro.style.borderColor = '#c2c2c7'; dropMicro.style.backgroundColor = 'transparent'; });
+        dropMicro.addEventListener('dragover', (e) => { e.preventDefault(); dropMicro.style.borderColor = 'var(--velvet-black)'; dropMicro.style.backgroundColor = 'var(--gold-soft)'; });
+        dropMicro.addEventListener('dragleave', () => { dropMicro.style.borderColor = ''; dropMicro.style.backgroundColor = 'transparent'; });
         dropMicro.addEventListener('drop', async (e) => {
           e.preventDefault();
           const file = e.dataTransfer.files[0];
