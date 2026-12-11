@@ -1,8 +1,15 @@
 /**
- * CHURCH LEDGER — MOTION LAYER
- * Purely visual. It observes the page and animates it; it never reads or writes
- * ledger data, never calls the app's save/sync functions, and if GSAP or Lenis
- * fail to load the app keeps working without animation.
+ * CHURCH LEDGER — MOTION LAYER (v4 "Bento / Dock")
+ * Purely visual. It watches the page and animates it; it never reads or writes
+ * ledger data and never calls the app's save/sync functions. If GSAP or Lenis
+ * fail to load, the app keeps working without animation.
+ *
+ * Effects (vanilla re-creations of React Bits-style components):
+ *  - Lenis smooth scrolling             - BlurText title reveal
+ *  - Bento grid stagger entrance        - CountUp on the money figures
+ *  - Sliding dock pill (active view)    - TiltedCard + light sheen on the hero
+ *  - Cursor-following border glow       - Magnetic primary buttons
+ *  - Top bar frosts on scroll           - Theme crossfade
  */
 (function () {
   'use strict';
@@ -15,7 +22,7 @@
 
   function revealAll() { root.classList.remove('motion-pending'); }
 
-  // ── 1. Smooth scrolling (Lenis) on the main content area ─────────────────
+  // ── Smooth scrolling ───────────────────────────────────────────────────────
   var viewport = document.querySelector('.app-main-viewport');
   var inner = document.querySelector('.viewport-inner');
   var lenis = null;
@@ -24,47 +31,59 @@
       lenis = new window.Lenis({
         wrapper: viewport,
         content: inner,
-        duration: 1.05,
+        duration: 1.1,
         easing: function (t) { return Math.min(1, 1.001 - Math.pow(2, -10 * t)); },
         smoothWheel: true
       });
       gsap.ticker.add(function (time) { lenis.raf(time * 1000); });
       gsap.ticker.lagSmoothing(0);
-    } catch (e) {
-      lenis = null;
-    }
+    } catch (e) { lenis = null; }
   }
-
   function scrollToTop() {
     if (lenis) lenis.scrollTo(0, { immediate: true });
     else if (viewport) viewport.scrollTop = 0;
   }
 
-  // ── 2. Split page titles into words for a masked slide-up reveal ──────────
+  // Frost the top bar once content scrolls under it
+  if (viewport) {
+    viewport.addEventListener('scroll', function () {
+      root.classList.toggle('is-scrolled', viewport.scrollTop > 8);
+    }, { passive: true });
+  }
+
+  // ── Greeting ───────────────────────────────────────────────────────────────
+  var greet = document.querySelector('[data-greeting]');
+  if (greet) {
+    var h = new Date().getHours();
+    greet.textContent = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  }
+
+  // ── Title split into characters (BlurText) ─────────────────────────────────
   function splitTitle(el) {
     if (!el || el.getAttribute('data-split-done')) return;
     var text = el.textContent.trim();
     el.setAttribute('aria-label', text);
     el.textContent = '';
-    text.split(/\s+/).forEach(function (word, i) {
-      if (i) el.appendChild(document.createTextNode(' '));
-      var mask = document.createElement('span');
-      mask.className = 'w';
-      mask.setAttribute('aria-hidden', 'true');
-      var innerSpan = document.createElement('span');
-      innerSpan.textContent = word;
-      mask.appendChild(innerSpan);
-      el.appendChild(mask);
+    Array.prototype.forEach.call(text, function (c) {
+      var s = document.createElement('span');
+      s.setAttribute('aria-hidden', 'true');
+      if (c === ' ') { s.className = 'sp'; }
+      else { s.className = 'ch'; s.textContent = c; }
+      el.appendChild(s);
     });
     el.setAttribute('data-split-done', '1');
   }
 
-  // ── 3. View entrance choreography ─────────────────────────────────────────
+  // ── View entrance choreography ─────────────────────────────────────────────
+  function visible(list) {
+    return Array.prototype.filter.call(list, function (n) { return n.offsetParent !== null; });
+  }
+
   function playView(pane) {
     if (!pane) return;
-    var header = pane.querySelector('.view-header');
     if (!animate) { revealAll(); return; }
 
+    var header = pane.querySelector('.view-header');
     var title = pane.querySelector('[data-split]');
     splitTitle(title);
 
@@ -72,33 +91,31 @@
     if (header) gsap.set(header, { opacity: 1 });
 
     if (title) {
-      tl.fromTo(title.querySelectorAll('.w > span'),
-        { yPercent: 115 },
-        { yPercent: 0, duration: 1.15, stagger: 0.07 }, 0);
+      tl.fromTo(title.querySelectorAll('.ch'),
+        { opacity: 0, yPercent: 35, filter: 'blur(14px)' },
+        { opacity: 1, yPercent: 0, filter: 'blur(0px)', duration: 1, stagger: 0.035, clearProps: 'filter' }, 0);
     }
 
-    var lead = [];
-    var sub = pane.querySelector('.view-subtitle');
-    if (sub) lead.push(sub);
-    pane.querySelectorAll('.view-header .header-actions, .view-header .grid-actions, .view-header > .btn')
-      .forEach(function (n) { lead.push(n); });
-    if (lead.length) {
-      tl.fromTo(lead, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.9, stagger: 0.06 }, 0.12);
+    var lead = visible(pane.querySelectorAll('.kicker, .view-header .header-actions, .view-header > .btn'));
+    if (lead.length) tl.fromTo(lead, { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.9, stagger: 0.06 }, 0.1);
+
+    var bento = visible(pane.querySelectorAll('.telemetry-card'));
+    if (bento.length) {
+      tl.fromTo(bento,
+        { opacity: 0, y: 40, scale: 0.94 },
+        { opacity: 1, y: 0, scale: 1, duration: 1.2, stagger: { each: 0.08, from: 'start' }, clearProps: 'transform' }, 0.15);
     }
 
-    var blocks = Array.prototype.filter.call(
-      pane.querySelectorAll('.telemetry-card, .chart-panel, .grid-table-container, .panel-card, .gov-card'),
-      function (n) { return n.offsetParent !== null; }
-    );
-    if (blocks.length) {
-      tl.fromTo(blocks,
-        { opacity: 0, y: 26 },
-        { opacity: 1, y: 0, duration: 1.1, stagger: 0.07, clearProps: 'transform' }, 0.18);
+    var rest = visible(pane.querySelectorAll('.toolbar, .tile'));
+    if (rest.length) {
+      tl.fromTo(rest,
+        { opacity: 0, y: 34 },
+        { opacity: 1, y: 0, duration: 1.1, stagger: 0.08, clearProps: 'transform' }, bento.length ? 0.4 : 0.18);
     }
-    root.classList.remove('motion-pending');
+    revealAll();
   }
 
-  // ── 4. Count-up for the dashboard figures ─────────────────────────────────
+  // ── CountUp on the money figures ───────────────────────────────────────────
   var money = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR' });
   function parseMoney(str) {
     var cleaned = String(str || '').replace(/[^0-9.\-]/g, '');
@@ -106,23 +123,15 @@
     var n = parseFloat(cleaned);
     return isNaN(n) ? null : n;
   }
-
   ['metric-liquid-assets', 'metric-fixed-reserves', 'metric-sunday-collections',
    'metric-estate-yield', 'metric-operating-losses'].forEach(function (id) {
     var el = document.getElementById(id);
     if (!el) return;
-    var shown = 0;
-    var lastWritten = null;
-    var tween = null;
-
-    function write(v) {
-      lastWritten = money.format(v);
-      el.textContent = lastWritten;
-    }
-
+    var shown = 0, lastWritten = null, tween = null;
+    function write(v) { lastWritten = money.format(v); el.textContent = lastWritten; }
     new MutationObserver(function () {
       var current = el.textContent;
-      if (current === lastWritten) return;           // our own update
+      if (current === lastWritten) return;            // our own write
       var target = parseMoney(current);
       if (target === null) return;
       if (!animate || target === shown) { shown = target; lastWritten = current; return; }
@@ -132,117 +141,119 @@
       var obj = { v: from };
       write(from);
       tween = gsap.to(obj, {
-        v: target,
-        duration: 1.6,
-        ease: 'expo.out',
+        v: target, duration: 1.8, ease: 'expo.out',
         onUpdate: function () { write(obj.v); },
         onComplete: function () { write(target); }
       });
     }).observe(el, { childList: true, characterData: true, subtree: true });
   });
 
-  // ── 5. Sliding highlight behind the active sidebar item ───────────────────
+  // ── Dock: sliding pill behind the active view ──────────────────────────────
+  var dock = document.querySelector('.dock');
   var navList = document.querySelector('.nav-list');
-  var indicator = document.querySelector('.nav-indicator');
-  var indicatorReady = false;
-
-  function moveIndicator(immediate) {
-    if (!navList || !indicator) return;
+  var pill = document.querySelector('.nav-indicator');
+  var pillReady = false;
+  function movePill(immediate) {
+    if (!navList || !pill) return;
     var active = navList.querySelector('.nav-item.active');
-    if (!active || active.offsetParent === null) { indicator.style.opacity = '0'; return; }
-    var lr = navList.getBoundingClientRect();
-    var ar = active.getBoundingClientRect();
-    var props = { x: ar.left - lr.left, y: ar.top - lr.top, width: ar.width, height: ar.height, opacity: 1 };
+    if (!active || active.offsetParent === null) { pill.style.opacity = '0'; return; }
+    var props = { x: active.offsetLeft, width: active.offsetWidth, opacity: 1 };
     if (gsap) {
-      if (immediate || !indicatorReady || reduceMotion) gsap.set(indicator, props);
-      else gsap.to(indicator, Object.assign({ duration: 0.6, ease: 'expo.out' }, props));
+      if (immediate || !pillReady || reduceMotion) gsap.set(pill, props);
+      else gsap.to(pill, Object.assign({ duration: 0.7, ease: 'elastic.out(1, 0.75)' }, props));
     } else {
-      indicator.style.transform = 'translate(' + props.x + 'px,' + props.y + 'px)';
-      indicator.style.width = props.width + 'px';
-      indicator.style.height = props.height + 'px';
-      indicator.style.opacity = '1';
+      pill.style.transform = 'translateX(' + props.x + 'px)';
+      pill.style.width = props.width + 'px';
+      pill.style.opacity = '1';
     }
-    indicatorReady = true;
+    pillReady = true;
   }
-  if (navList && indicator) {
+  if (navList && pill) {
     root.classList.add('has-indicator');
-    new MutationObserver(function () { moveIndicator(false); })
-      .observe(navList, { subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
-    window.addEventListener('resize', function () { moveIndicator(true); });
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { moveIndicator(true); });
+    new MutationObserver(function () { movePill(false); })
+      .observe(navList, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style'] });
+    window.addEventListener('resize', function () { movePill(true); });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { movePill(true); });
   }
 
-  // ── 6. Breadcrumb follows the current view ────────────────────────────────
-  var crumb = document.getElementById('crumb-current');
-  function updateCrumb() {
-    if (!crumb) return;
-    var active = document.querySelector('.nav-item.active');
-    if (active) crumb.textContent = active.textContent.trim();
-  }
-
-  // ── 7. Watch for view switches done by the app ────────────────────────────
+  // ── Watch for view switches made by the app ────────────────────────────────
   var panes = document.querySelectorAll('.view-pane');
   var wasActive = new Map();
   panes.forEach(function (p) { wasActive.set(p, p.classList.contains('active')); });
   var paneObserver = new MutationObserver(function () {
     panes.forEach(function (p) {
       var now = p.classList.contains('active');
-      if (now && !wasActive.get(p)) {
-        scrollToTop();
-        updateCrumb();
-        playView(p);
-      }
+      if (now && !wasActive.get(p)) { scrollToTop(); playView(p); }
       wasActive.set(p, now);
     });
   });
   panes.forEach(function (p) { paneObserver.observe(p, { attributes: true, attributeFilter: ['class'] }); });
 
-  // Keep the breadcrumb right if the app renames a tab (personal profile)
-  if (navList) new MutationObserver(updateCrumb).observe(navList, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
-
-  // ── 8. Cursor spotlight on surfaces ───────────────────────────────────────
+  // ── Pointer effects ────────────────────────────────────────────────────────
   if (finePointer) {
-    document.querySelectorAll('.telemetry-grid, .chart-panel, .panel-card, .gov-card').forEach(function (n) {
-      n.classList.add('spot');
-    });
+    // Border glow that follows the cursor
+    document.querySelectorAll('.tile, .telemetry-card.stat').forEach(function (n) { n.classList.add('glow'); });
     document.addEventListener('pointermove', function (e) {
-      var target = e.target && e.target.closest ? e.target.closest('.spot') : null;
-      if (!target) return;
-      var r = target.getBoundingClientRect();
-      target.style.setProperty('--mx', (e.clientX - r.left) + 'px');
-      target.style.setProperty('--my', (e.clientY - r.top) + 'px');
+      var t = e.target && e.target.closest ? e.target.closest('.glow, .hero-card') : null;
+      if (!t) return;
+      var r = t.getBoundingClientRect();
+      t.style.setProperty('--mx', (e.clientX - r.left) + 'px');
+      t.style.setProperty('--my', (e.clientY - r.top) + 'px');
     }, { passive: true });
   }
 
-  // ── 9. Magnetic primary buttons ───────────────────────────────────────────
   if (animate && finePointer) {
+    // Hero "bank card" tilts toward the cursor
+    var hero = document.querySelector('.hero-card');
+    if (hero) {
+      var rx = gsap.quickTo(hero, 'rotationX', { duration: 0.8, ease: 'power3.out' });
+      var ry = gsap.quickTo(hero, 'rotationY', { duration: 0.8, ease: 'power3.out' });
+      gsap.set(hero, { transformPerspective: 1400 });
+      hero.addEventListener('pointermove', function (e) {
+        var r = hero.getBoundingClientRect();
+        var px = (e.clientX - r.left) / r.width - 0.5;
+        var py = (e.clientY - r.top) / r.height - 0.5;
+        ry(px * 7);
+        rx(-py * 7);
+      });
+      hero.addEventListener('pointerleave', function () { rx(0); ry(0); });
+    }
+
+    // Magnetic primary buttons
     document.querySelectorAll('.btn-primary').forEach(function (btn) {
       var xTo = gsap.quickTo(btn, 'x', { duration: 0.5, ease: 'power3.out' });
       var yTo = gsap.quickTo(btn, 'y', { duration: 0.5, ease: 'power3.out' });
       btn.addEventListener('pointermove', function (e) {
         var r = btn.getBoundingClientRect();
-        xTo((e.clientX - (r.left + r.width / 2)) * 0.22);
+        xTo((e.clientX - (r.left + r.width / 2)) * 0.25);
         yTo((e.clientY - (r.top + r.height / 2)) * 0.35);
       });
       btn.addEventListener('pointerleave', function () {
-        gsap.to(btn, { x: 0, y: 0, duration: 0.9, ease: 'elastic.out(1, 0.45)' });
+        gsap.to(btn, { x: 0, y: 0, duration: 1, ease: 'elastic.out(1, 0.4)' });
       });
     });
   }
 
-  // ── 10. Smooth colour crossfade when switching theme ──────────────────────
+  // ── Theme crossfade ────────────────────────────────────────────────────────
   var themeBtn = document.getElementById('btn-theme-toggle');
   if (themeBtn && !reduceMotion) {
     themeBtn.addEventListener('click', function () {
       root.classList.add('theme-fading');
-      setTimeout(function () { root.classList.remove('theme-fading'); }, 450);
+      setTimeout(function () { root.classList.remove('theme-fading'); }, 500);
     }, true);
   }
 
-  // ── Start ─────────────────────────────────────────────────────────────────
-  updateCrumb();
-  moveIndicator(true);
+  // Close the devices popover when clicking elsewhere
+  document.addEventListener('click', function (e) {
+    var pop = document.querySelector('.devices-pop[open]');
+    if (pop && !pop.contains(e.target)) pop.removeAttribute('open');
+  });
+
+  // ── Start ──────────────────────────────────────────────────────────────────
+  movePill(true);
+  if (animate && dock) {
+    gsap.fromTo(dock, { y: 90, opacity: 0 }, { y: 0, opacity: 1, duration: 1.3, delay: 0.35, ease: 'expo.out', clearProps: 'transform' });
+  }
   playView(document.querySelector('.view-pane.active'));
-  // Safety net: never leave content hidden
-  setTimeout(revealAll, 2500);
+  setTimeout(revealAll, 2500);   // safety net: never leave content hidden
 })();
