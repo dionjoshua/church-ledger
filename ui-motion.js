@@ -1,24 +1,29 @@
 /**
- * CHURCH LEDGER — MOTION LAYER (v4 "Bento / Dock")
+ * CHURCH LEDGER — MOTION LAYER (v5 "Spine")
  * Purely visual. It watches the page and animates it; it never reads or writes
- * ledger data and never calls the app's save/sync functions. If GSAP or Lenis
+ * ledger data and never calls the app's save/sync functions. Page changes and
+ * the theme switch still go through the app's own handlers. If GSAP or Lenis
  * fail to load, the app keeps working without animation.
  *
- * Effects (vanilla re-creations of React Bits-style components):
- *  - Lenis smooth scrolling             - BlurText title reveal
- *  - Bento grid stagger entrance        - CountUp on the money figures
- *  - Sliding dock pill (active view)    - TiltedCard + light sheen on the hero
- *  - Cursor-following border glow       - Magnetic primary buttons
- *  - Top bar frosts on scroll           - Theme crossfade
+ *  - Odometer figures: every digit rolls to its value
+ *  - Colour flood: a page change floods the screen from where you clicked
+ *  - Each page has its own colour; the spine and controls follow it
+ *  - Titles squeeze into place letter by letter (variable-font width axis)
+ *  - Theme switch opens as a circle from the button (View Transitions)
+ *  - Band artwork pops in and drifts with the cursor; magnetic buttons
+ *  - Lenis smooth scrolling
  */
 (function () {
   'use strict';
 
   var root = document.documentElement;
+  var body = document.body;
   var gsap = window.gsap;
   var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var finePointer = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
   var animate = !!gsap && !reduceMotion;
+  var TONES = { dashboard: 'lime', grid: 'cobalt', tenants: 'tangerine', governance: 'sun' };
+  var DEEP = { lime: '#10301c', cobalt: '#0a1440', tangerine: '#3a1005', sun: '#2e2302' };
 
   function revealAll() { root.classList.remove('motion-pending'); }
 
@@ -44,21 +49,125 @@
     else if (viewport) viewport.scrollTop = 0;
   }
 
-  // Frost the top bar once content scrolls under it
-  if (viewport) {
-    viewport.addEventListener('scroll', function () {
-      root.classList.toggle('is-scrolled', viewport.scrollTop > 8);
-    }, { passive: true });
+  // ── Today's date in the top bar ────────────────────────────────────────────
+  var today = document.querySelector('[data-today]');
+  if (today) {
+    try {
+      today.textContent = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).replace(',', '');
+    } catch (e) {}
   }
 
-  // ── Greeting ───────────────────────────────────────────────────────────────
-  var greet = document.querySelector('[data-greeting]');
-  if (greet) {
-    var h = new Date().getHours();
-    greet.textContent = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  // ── Page colour ────────────────────────────────────────────────────────────
+  var themeMeta = document.querySelector('meta[name="theme-color"]');
+  function setTone(view) {
+    var tone = TONES[view] || 'lime';
+    Object.keys(TONES).forEach(function (k) { body.classList.remove('tone-' + TONES[k]); });
+    body.classList.add('tone-' + tone);
+    if (themeMeta) themeMeta.setAttribute('content', DEEP[tone]);
+  }
+  function activeView() {
+    var a = document.querySelector('.nav-item.active');
+    return a ? a.getAttribute('data-view') : 'dashboard';
   }
 
-  // ── Title split into characters (BlurText) ─────────────────────────────────
+  // ── Odometer figures ───────────────────────────────────────────────────────
+  // The app writes plain text into the original element (kept for screen
+  // readers). We mirror it next door as rolling digit columns.
+  var odometers = [];
+  function makeOdometer(src) {
+    var out = document.createElement('span');
+    out.className = src.className + ' odo';
+    out.setAttribute('aria-hidden', 'true');
+    src.parentNode.insertBefore(out, src.nextSibling);
+    src.classList.add('odo-src');
+
+    var lastText = null;
+    var prevDigits = [];          // right-to-left
+
+    function column(d) {
+      var wrap = document.createElement('span');
+      wrap.className = 'odo-d';
+      var col = document.createElement('span');
+      col.className = 'odo-col';
+      for (var i = 0; i < 10; i++) { var s = document.createElement('span'); s.textContent = i; col.appendChild(s); }
+      wrap.appendChild(col);
+      wrap._col = col;
+      wrap._digit = d;
+      return wrap;
+    }
+    function stat(ch, cls) {
+      var s = document.createElement('span');
+      s.className = cls || 'odo-s';
+      s.textContent = ch;
+      return s;
+    }
+
+    function render(text, roll, fromZero) {
+      lastText = text;
+      var s = String(text || '').replace(/ /g, ' ').trim();
+      var m = s.match(/^(-?)\s*([^\d\s.,\-]+)?\s*(-?)(.*)$/) || [null, '', '', '', s];
+      var cur = m[2] || '';
+      var rest = (m[1] || m[3] || '') + (m[4] || '');
+      var dot = rest.lastIndexOf('.');
+      var intPart = dot >= 0 ? rest.slice(0, dot) : rest;
+      var decPart = dot >= 0 ? rest.slice(dot + 1) : '';
+
+      out.textContent = '';
+      var cols = [];
+      if (cur) out.appendChild(stat(cur, 'odo-cur'));
+      Array.prototype.forEach.call(intPart, function (ch) {
+        if (ch >= '0' && ch <= '9') { var c = column(+ch); cols.push(c); out.appendChild(c); }
+        else out.appendChild(stat(ch));
+      });
+      if (dot >= 0) {
+        var dec = document.createElement('span');
+        dec.className = 'odo-dec';
+        dec.appendChild(stat('.'));
+        Array.prototype.forEach.call(decPart, function (ch) {
+          if (ch >= '0' && ch <= '9') { var c = column(+ch); cols.push(c); dec.appendChild(c); }
+          else dec.appendChild(stat(ch));
+        });
+        out.appendChild(dec);
+      }
+
+      var n = cols.length;
+      cols.forEach(function (c, i) {
+        var fromRight = n - 1 - i;
+        var to = c._digit;
+        var from = fromZero ? 0 : (prevDigits[fromRight] != null ? prevDigits[fromRight] : 0);
+        if (roll && animate) {
+          gsap.fromTo(c._col, { yPercent: -from * 10 }, {
+            yPercent: -to * 10,
+            duration: 1.5 + fromRight * 0.06,
+            delay: i * 0.035,
+            ease: 'expo.out'
+          });
+        } else {
+          c._col.style.transform = 'translateY(' + (-to * 10) + '%)';
+        }
+      });
+      prevDigits = cols.map(function (c) { return c._digit; }).reverse();
+    }
+
+    render(src.textContent, false);
+    new MutationObserver(function () {
+      var t = src.textContent;
+      if (t !== lastText) render(t, true);
+    }).observe(src, { childList: true, characterData: true, subtree: true });
+
+    return { replay: function (delay) {
+      if (!animate) return;
+      if (delay) gsap.delayedCall(delay, function () { render(src.textContent, true, true); });
+      else render(src.textContent, true, true);
+    } };
+  }
+  ['metric-liquid-assets', 'metric-fixed-reserves', 'metric-sunday-collections',
+   'metric-estate-yield', 'metric-operating-losses'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) { try { odometers.push(makeOdometer(el)); } catch (e) { el.classList.remove('odo-src'); } }
+  });
+
+  // ── Titles: split into letters ─────────────────────────────────────────────
   function splitTitle(el) {
     if (!el || el.getAttribute('data-split-done')) return;
     var text = el.textContent.trim();
@@ -67,89 +176,62 @@
     Array.prototype.forEach.call(text, function (c) {
       var s = document.createElement('span');
       s.setAttribute('aria-hidden', 'true');
-      if (c === ' ') { s.className = 'sp'; }
+      if (c === ' ') s.className = 'sp';
       else { s.className = 'ch'; s.textContent = c; }
       el.appendChild(s);
     });
     el.setAttribute('data-split-done', '1');
   }
 
-  // ── View entrance choreography ─────────────────────────────────────────────
+  // ── Page entrance ──────────────────────────────────────────────────────────
   function visible(list) {
     return Array.prototype.filter.call(list, function (n) { return n.offsetParent !== null; });
   }
-
-  function playView(pane) {
+  function playView(pane, delay) {
     if (!pane) return;
     if (!animate) { revealAll(); return; }
+    delay = delay || 0;
 
-    var header = pane.querySelector('.view-header');
+    var band = pane.querySelector('.band');
     var title = pane.querySelector('[data-split]');
     splitTitle(title);
 
-    var tl = gsap.timeline({ defaults: { ease: 'expo.out' }, onComplete: revealAll });
-    if (header) gsap.set(header, { opacity: 1 });
+    var tl = gsap.timeline({ delay: delay, defaults: { ease: 'expo.out' } });
 
+    if (band) {
+      var kids = Array.prototype.filter.call(band.children, function (n) {
+        return !n.classList.contains('band-art') && n !== title;
+      });
+      tl.fromTo(kids, { opacity: 0, y: 22 }, { opacity: 1, y: 0, duration: 1.1, stagger: 0.08, clearProps: 'transform' }, 0.05);
+
+      var art = band.querySelectorAll('.art-el');
+      if (art.length) {
+        tl.fromTo(art, { scale: 0, opacity: 0 }, { scale: 1, opacity: 1, duration: 1.2, stagger: 0.07, ease: 'back.out(1.5)' }, 0);
+      }
+    }
     if (title) {
+      gsap.set(title, { opacity: 1 });
       tl.fromTo(title.querySelectorAll('.ch'),
-        { opacity: 0, yPercent: 35, filter: 'blur(14px)' },
-        { opacity: 1, yPercent: 0, filter: 'blur(0px)', duration: 1, stagger: 0.035, clearProps: 'filter' }, 0);
+        { opacity: 0, yPercent: 70, rotate: 7, fontStretch: '100%' },
+        { opacity: 1, yPercent: 0, rotate: 0, fontStretch: '75%', duration: 1.15, stagger: 0.04, clearProps: 'transform,fontStretch' }, 0.08);
     }
 
-    var lead = visible(pane.querySelectorAll('.kicker, .view-header .header-actions, .view-header > .btn'));
-    if (lead.length) tl.fromTo(lead, { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.9, stagger: 0.06 }, 0.1);
-
-    var bento = visible(pane.querySelectorAll('.telemetry-card'));
-    if (bento.length) {
-      tl.fromTo(bento,
-        { opacity: 0, y: 40, scale: 0.94 },
-        { opacity: 1, y: 0, scale: 1, duration: 1.2, stagger: { each: 0.08, from: 'start' }, clearProps: 'transform' }, 0.15);
+    var tiles = visible(pane.querySelectorAll('.telemetry-card.stat'));
+    if (tiles.length) {
+      tl.fromTo(tiles, { opacity: 0, y: 60 }, { opacity: 1, y: 0, duration: 1.2, stagger: 0.09, clearProps: 'transform' }, 0.25);
     }
-
     var rest = visible(pane.querySelectorAll('.toolbar, .tile'));
     if (rest.length) {
-      tl.fromTo(rest,
-        { opacity: 0, y: 34 },
-        { opacity: 1, y: 0, duration: 1.1, stagger: 0.08, clearProps: 'transform' }, bento.length ? 0.4 : 0.18);
+      tl.fromTo(rest, { opacity: 0, y: 44 }, { opacity: 1, y: 0, duration: 1.15, stagger: 0.08, clearProps: 'transform' }, tiles.length ? 0.5 : 0.3);
+    }
+
+    if (pane.id === 'view-dashboard') {
+      odometers.forEach(function (o, i) { o.replay(delay + 0.15 + i * 0.08); });
     }
     revealAll();
   }
 
-  // ── CountUp on the money figures ───────────────────────────────────────────
-  var money = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR' });
-  function parseMoney(str) {
-    var cleaned = String(str || '').replace(/[^0-9.\-]/g, '');
-    if (!cleaned || cleaned === '-' || cleaned === '.') return null;
-    var n = parseFloat(cleaned);
-    return isNaN(n) ? null : n;
-  }
-  ['metric-liquid-assets', 'metric-fixed-reserves', 'metric-sunday-collections',
-   'metric-estate-yield', 'metric-operating-losses'].forEach(function (id) {
-    var el = document.getElementById(id);
-    if (!el) return;
-    var shown = 0, lastWritten = null, tween = null;
-    function write(v) { lastWritten = money.format(v); el.textContent = lastWritten; }
-    new MutationObserver(function () {
-      var current = el.textContent;
-      if (current === lastWritten) return;            // our own write
-      var target = parseMoney(current);
-      if (target === null) return;
-      if (!animate || target === shown) { shown = target; lastWritten = current; return; }
-      var from = shown;
-      shown = target;
-      if (tween) tween.kill();
-      var obj = { v: from };
-      write(from);
-      tween = gsap.to(obj, {
-        v: target, duration: 1.8, ease: 'expo.out',
-        onUpdate: function () { write(obj.v); },
-        onComplete: function () { write(target); }
-      });
-    }).observe(el, { childList: true, characterData: true, subtree: true });
-  });
-
-  // ── Dock: sliding pill behind the active view ──────────────────────────────
-  var dock = document.querySelector('.dock');
+  // ── Spine: the highlight that slides to the current page ───────────────────
   var navList = document.querySelector('.nav-list');
   var pill = document.querySelector('.nav-indicator');
   var pillReady = false;
@@ -157,13 +239,14 @@
     if (!navList || !pill) return;
     var active = navList.querySelector('.nav-item.active');
     if (!active || active.offsetParent === null) { pill.style.opacity = '0'; return; }
-    var props = { x: active.offsetLeft, width: active.offsetWidth, opacity: 1 };
+    var props = { x: active.offsetLeft, y: active.offsetTop, width: active.offsetWidth, height: active.offsetHeight, opacity: 1 };
     if (gsap) {
       if (immediate || !pillReady || reduceMotion) gsap.set(pill, props);
-      else gsap.to(pill, Object.assign({ duration: 0.7, ease: 'elastic.out(1, 0.75)' }, props));
+      else gsap.to(pill, Object.assign({ duration: 0.9, ease: 'elastic.out(1, 0.8)', overwrite: true }, props));
     } else {
-      pill.style.transform = 'translateX(' + props.x + 'px)';
+      pill.style.transform = 'translate(' + props.x + 'px,' + props.y + 'px)';
       pill.style.width = props.width + 'px';
+      pill.style.height = props.height + 'px';
       pill.style.opacity = '1';
     }
     pillReady = true;
@@ -176,51 +259,103 @@
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { movePill(true); });
   }
 
-  // ── Watch for view switches made by the app ────────────────────────────────
+  // ── Page change: colour flood from the click, then the app switches view ───
+  var curtain = document.querySelector('.curtain');
+  var busy = false, bypass = false, viaCurtain = false;
+  if (animate && curtain) {
+    document.addEventListener('click', function (e) {
+      if (bypass) return;
+      var item = e.target && e.target.closest ? e.target.closest('.nav-item') : null;
+      if (!item) return;
+      var view = item.getAttribute('data-view');
+      if (!view || item.classList.contains('active')) return;
+      e.stopPropagation();
+      e.preventDefault();
+      if (busy) return;
+      busy = true;
+
+      var x = e.clientX, y = e.clientY;
+      if (!x && !y) { var r = item.getBoundingClientRect(); x = r.left + r.width / 2; y = r.top + r.height / 2; }
+      var R = Math.ceil(Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y))) + 4;
+      curtain.className = 'curtain tone-' + (TONES[view] || 'lime');
+
+      gsap.set(curtain, { yPercent: 0 });
+      gsap.fromTo(curtain,
+        { clipPath: 'circle(0px at ' + x + 'px ' + y + 'px)' },
+        { clipPath: 'circle(' + R + 'px at ' + x + 'px ' + y + 'px)', duration: 0.62, ease: 'power3.inOut',
+          onComplete: function () {
+            viaCurtain = true;
+            bypass = true;
+            try { item.click(); } finally { bypass = false; }     // the app's own handler does the switch
+            setTone(view);
+            scrollToTop();
+            playView(document.querySelector('.view-pane.active'), 0.32);
+            setTimeout(function () { viaCurtain = false; }, 0);
+            gsap.to(curtain, { yPercent: -101, duration: 0.85, ease: 'expo.inOut', onComplete: function () {
+              gsap.set(curtain, { clipPath: 'circle(0px at 50% 50%)', yPercent: 0 });
+              busy = false;
+            } });
+          } });
+    }, true);
+  }
+
+  // View changes that did not come through the flood (e.g. switching ledger)
   var panes = document.querySelectorAll('.view-pane');
   var wasActive = new Map();
   panes.forEach(function (p) { wasActive.set(p, p.classList.contains('active')); });
   var paneObserver = new MutationObserver(function () {
     panes.forEach(function (p) {
       var now = p.classList.contains('active');
-      if (now && !wasActive.get(p)) { scrollToTop(); playView(p); }
+      if (now && !wasActive.get(p) && !viaCurtain) { setTone(activeView()); scrollToTop(); playView(p); }
       wasActive.set(p, now);
     });
   });
   panes.forEach(function (p) { paneObserver.observe(p, { attributes: true, attributeFilter: ['class'] }); });
 
-  // ── Pointer effects ────────────────────────────────────────────────────────
-  if (finePointer) {
-    // Border glow that follows the cursor
-    document.querySelectorAll('.tile, .telemetry-card.stat').forEach(function (n) { n.classList.add('glow'); });
-    document.addEventListener('pointermove', function (e) {
-      var t = e.target && e.target.closest ? e.target.closest('.glow, .hero-card') : null;
-      if (!t) return;
-      var r = t.getBoundingClientRect();
-      t.style.setProperty('--mx', (e.clientX - r.left) + 'px');
-      t.style.setProperty('--my', (e.clientY - r.top) + 'px');
-    }, { passive: true });
+  // ── Theme switch: circular reveal from the button ──────────────────────────
+  var themeBtn = document.getElementById('btn-theme-toggle');
+  if (themeBtn && !reduceMotion) {
+    themeBtn.addEventListener('click', function (e) {
+      if (!document.startViewTransition || typeof window.toggleTheme !== 'function') {
+        root.classList.add('theme-fading');
+        setTimeout(function () { root.classList.remove('theme-fading'); }, 500);
+        return;                                   // the button's own onclick still runs
+      }
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      var r = themeBtn.getBoundingClientRect();
+      var x = r.left + r.width / 2, y = r.top + r.height / 2;
+      var R = Math.ceil(Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y)));
+      var vt = document.startViewTransition(function () { window.toggleTheme(); });
+      vt.ready.then(function () {
+        root.animate(
+          { clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)', 'circle(' + R + 'px at ' + x + 'px ' + y + 'px)'] },
+          { duration: 750, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', pseudoElement: '::view-transition-new(root)' }
+        );
+      }).catch(function () {});
+    }, true);
   }
 
+  // ── Pointer details ────────────────────────────────────────────────────────
   if (animate && finePointer) {
-    // Hero "bank card" tilts toward the cursor
-    var hero = document.querySelector('.hero-card');
-    if (hero) {
-      var rx = gsap.quickTo(hero, 'rotationX', { duration: 0.8, ease: 'power3.out' });
-      var ry = gsap.quickTo(hero, 'rotationY', { duration: 0.8, ease: 'power3.out' });
-      gsap.set(hero, { transformPerspective: 1400 });
-      hero.addEventListener('pointermove', function (e) {
-        var r = hero.getBoundingClientRect();
+    // Band artwork drifts gently against the cursor
+    document.querySelectorAll('.band').forEach(function (band) {
+      var art = band.querySelector('.band-art');
+      if (!art) return;
+      var xTo = gsap.quickTo(art, 'x', { duration: 1.2, ease: 'power3.out' });
+      var yTo = gsap.quickTo(art, 'y', { duration: 1.2, ease: 'power3.out' });
+      var rTo = gsap.quickTo(art, 'rotation', { duration: 1.6, ease: 'power3.out' });
+      band.addEventListener('pointermove', function (e) {
+        var r = band.getBoundingClientRect();
         var px = (e.clientX - r.left) / r.width - 0.5;
         var py = (e.clientY - r.top) / r.height - 0.5;
-        ry(px * 7);
-        rx(-py * 7);
+        xTo(-px * 34); yTo(-py * 26); rTo(px * 5);
       });
-      hero.addEventListener('pointerleave', function () { rx(0); ry(0); });
-    }
+      band.addEventListener('pointerleave', function () { xTo(0); yTo(0); rTo(0); });
+    });
 
-    // Magnetic primary buttons
-    document.querySelectorAll('.btn-primary').forEach(function (btn) {
+    // Magnetic buttons
+    document.querySelectorAll('.btn-band, #btn-export').forEach(function (btn) {
       var xTo = gsap.quickTo(btn, 'x', { duration: 0.5, ease: 'power3.out' });
       var yTo = gsap.quickTo(btn, 'y', { duration: 0.5, ease: 'power3.out' });
       btn.addEventListener('pointermove', function (e) {
@@ -234,15 +369,6 @@
     });
   }
 
-  // ── Theme crossfade ────────────────────────────────────────────────────────
-  var themeBtn = document.getElementById('btn-theme-toggle');
-  if (themeBtn && !reduceMotion) {
-    themeBtn.addEventListener('click', function () {
-      root.classList.add('theme-fading');
-      setTimeout(function () { root.classList.remove('theme-fading'); }, 500);
-    }, true);
-  }
-
   // Close the devices popover when clicking elsewhere
   document.addEventListener('click', function (e) {
     var pop = document.querySelector('.devices-pop[open]');
@@ -250,10 +376,8 @@
   });
 
   // ── Start ──────────────────────────────────────────────────────────────────
+  setTone(activeView());
   movePill(true);
-  if (animate && dock) {
-    gsap.fromTo(dock, { y: 90, opacity: 0 }, { y: 0, opacity: 1, duration: 1.3, delay: 0.35, ease: 'expo.out', clearProps: 'transform' });
-  }
-  playView(document.querySelector('.view-pane.active'));
-  setTimeout(revealAll, 2500);   // safety net: never leave content hidden
+  playView(document.querySelector('.view-pane.active'), root.classList.contains('has-intro') ? 1.55 : 0.05);
+  setTimeout(revealAll, 4000);   // safety net: never leave content hidden
 })();
