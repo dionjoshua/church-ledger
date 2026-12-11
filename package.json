@@ -41,7 +41,11 @@
       "index.html",
       "style.css",
       "renderer.js",
-      "mobile/**/*"
+      "mobile/**/*",
+      "browser-bridge.js",
+      "xlsx.full.min.js",
+      "ui-motion.js",
+      "vendor/**/*"
     ],
     "directories": {
       "output": "dist"
