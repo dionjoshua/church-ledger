@@ -53,6 +53,7 @@
   function move(x, y, z) { for (var i = 0; i < 3; i++) M[12 + i] += M[i] * x + M[4 + i] * y + M[8 + i] * z; }
   function size(x, y, z) { if (y === undefined) y = z = x; for (var i = 0; i < 3; i++) { M[i] *= x; M[4 + i] *= y; M[8 + i] *= z; } }
   function spin(a, b, t) { var c = cos(t), s = sin(t); for (var i = 0; i < 3; i++) { var p = M[a * 4 + i], q = M[b * 4 + i]; M[a * 4 + i] = p * c + q * s; M[b * 4 + i] = q * c - p * s; } }
+  function basis(a, b, c) { var m = M.slice(); for (var i = 0; i < 3; i++) { M[i] = m[i] * a[0] + m[4 + i] * a[1] + m[8 + i] * a[2]; M[4 + i] = m[i] * b[0] + m[4 + i] * b[1] + m[8 + i] * b[2]; M[8 + i] = m[i] * c[0] + m[4 + i] * c[1] + m[8 + i] * c[2]; } }
   function skew(x, z) { for (var i = 0; i < 3; i++) M[4 + i] += M[i] * x + M[8 + i] * z; }        // leans without tipping over
   function upright() { var s = Math.hypot(M[0], M[1], M[2]); for (var i = 0; i < 11; i++) if (i % 4 !== 3) M[i] = i % 5 ? 0 : s; }   // turns to face you
   function rx(t) { spin(1, 2, t); }
@@ -451,6 +452,23 @@
     for (i = -1; i <= 1; i += 2) plant(i * (W - 0.16), 1.6, 0.9);
     pop();
   }
+  // Somebody who lives here: their own hair, skin and clothes, always the same for the same person
+  var SKINS = [rgb('f3c9a5'), rgb('d9a074'), rgb('b87a4e'), rgb('8d5a3a')], HAIR = [rgb('2a1a14'), rgb('1d1512'), rgb('5a3420'), rgb('3a2a26'), rgb('7a4a2a')], lookOf = {};
+  function resident(p, t, o) {
+    var l = lookOf[p.id], i, n = 7; if (!l) { for (i = 0; i < p.id.length; i++) n = (n * 31 + p.id.charCodeAt(i)) >>> 0; l = lookOf[p.id] = { skin: SKINS[n % 4], hair: HAIR[(n >>> 3) % 5], cut: (n >>> 6) % 5, legs: [C.cobalt, C.ink, C.wine, C.brown][(n >>> 9) % 4], seed: n % 97 / 9, wear: (n >>> 12) % 4 }; }
+    var step = t * 4 + l.seed, sw = o.held ? sin(t * 16) : sin(step) * o.walk, bob = Math.abs(sin(step)) * 0.01 * (0.3 + o.walk), col = colour(p.colour);
+    push(); move(0, bob, 0);
+    for (i = -1; i <= 1; i += 2) { push(); move(i * 0.026, 0.075, 0); rx(sw * i * 0.5); part3(shape.ball, 0, -0.035, 0, 0.021, 0.045, 0.021, l.legs); part3(shape.ball, 0, -0.07, 0.01, 0.022, 0.012, 0.032, C.ink); pop(); }
+    part3(shape.ball, 0, 0.135, 0, 0.058, 0.074, 0.046, col, MATTE);
+    if (l.wear === 1) part3(shape.ball, 0, 0.125, 0, 0.0595, 0.018, 0.0475, C.white); else if (l.wear === 2) part3(shape.ball, 0, 0.135, 0.03, 0.026, 0.05, 0.02, C.white); else if (l.wear === 3) part3(shape.ball, 0, 0.19, 0, 0.042, 0.016, 0.04, C.sun);
+    for (i = -1; i <= 1; i += 2) { push(); move(i * 0.056, 0.175, 0); rz(i * (o.held ? 2.5 + sin(t * 18) * 0.3 : o.wave && i > 0 ? 2.5 + sin(t * 13) * 0.4 : 0.35)); rx(-sw * i * 0.5); part3(shape.ball, 0, -0.035, 0, 0.017, 0.045, 0.017, col, MATTE); part3(shape.ball, 0, -0.078, 0, 0.018, 0.018, 0.018, l.skin, MATTE); pop(); }
+    move(0, 0.255, 0); rz(sin(t * 1.3 + l.seed) * 0.05); part3(shape.ball, 0, 0, 0, 0.07, 0.07, 0.066, l.skin, MATTE);
+    part3(shape.ball, 0, 0.02, -0.014, 0.074, 0.066, 0.064, l.hair, MATTE);
+    if (l.cut === 1) part3(shape.ball, 0, -0.03, -0.04, 0.066, 0.085, 0.036, l.hair, MATTE); else if (l.cut === 2) part3(shape.ball, 0, 0.09, -0.01, 0.032, 0.032, 0.032, l.hair, MATTE); else if (l.cut === 3) for (i = -1; i <= 1; i += 2) part3(shape.ball, i * 0.076, 0.01, -0.02, 0.028, 0.034, 0.028, l.hair, MATTE); else if (l.cut === 4) part3(shape.ball, 0.02, 0.07, 0.028, 0.05, 0.024, 0.036, l.hair, MATTE);
+    if (toys) { push(); move(0, -0.004, 0.063); toys.face(o.mood, 0.0155, 0.026, o.look, t, { seed: l.seed, drop: 2 }); pop(); }
+    pop();
+  }
+  function part3(m, x, y, z, a, b, c, col, mat) { push(); move(x, y, z); size(a, b, c); draw(m, col, mat || GLOSS); pop(); }
   // Everybody in a room walks about in front of the beds; each has their own spot
   function drawFolk(s, c, t, x, e, lift) {
     var list = c.room.people || [], n = list.length, per = Math.max(1, Math.min(n, Math.floor(c.w / 0.24))), rows = Math.ceil(n / per), out = c.back ? -1 : 1;
@@ -461,10 +479,15 @@
       if (held && carry.p) to = carry.p;
       for (var q = 0; q < 2; q++) at[q] += (to[q] - at[q]) * Math.min(1, e * (held ? 3 : 1));
       var up = x.held[p.id] = (x.held[p.id] || 0) + ((held ? 0.34 : 0) - (x.held[p.id] || 0)) * Math.min(1, e * 2);
-      push(); move(at[0], 0.13 + lift + up, at[1]); if (held) rz(sin(t * 11) * 0.22); person(0, 0, colour(p.colour), held ? 0 : t + i, 1.15); pop();
-      s.folk.push({ id: p.id, name: p.name, colour: p.colour, state: p.state, room: c.room.id, slot: across > 1 ? c.w / across : 9, p: [at[0], 0.13 + lift + up, at[1]], held: held });
+      // big enough to see on any screen, but never wider than their own share of the room
+      var one = s.ray.k / 8.98 * s.h, big = clamp(Math.min((s.w < 560 ? 56 : 66) / (0.33 * one), c.w / across / 0.17, c.d / rows / 0.2), 1.15, 3.2), joy = (hello[p.id] || 0) - s.dt; hello[p.id] = Math.max(0, joy);
+      var jump = joy > 0 ? Math.abs(sin(joy * 7)) * 0.09 : 0, me = turnOf[p.id] = turnTo(turnOf[p.id] || 0, held || joy > 0 || Math.sin(t * 0.3 + i * 2.2) > -0.2 ? -(s.look.yaw + s.yaw) : sin(t * 0.5 + i * 2) > 0 ? 1.3 : -1.3, Math.min(1, e));
+      push(); move(at[0], 0.13 + lift + up + jump, at[1]); ry(me); if (held) rz(sin(t * 11) * 0.16); size(big);
+      resident(p, t + i, { held: held, walk: held ? 0 : 0.6, wave: joy > 0, mood: held ? (carry.over && carry.over !== carry.room ? 'happy' : 'wow') : joy > 0 ? 'happy' : 'calm', look: [s.aim[0], -s.aim[1]] }); pop();
+      s.folk.push({ id: p.id, name: p.name, colour: p.colour, state: p.state, room: c.room.id, slot: c.w / across, tall: 0.33 * big, p: [at[0], 0.13 + lift + up, at[1]], held: held });
     });
   }
+  var hello = {}, turnOf = {};                            // who is waving, and which way everybody looks
   var carry = null;                                       // somebody being dragged: { id, room, p: [x, z], over }
   function drawBuilding(s) {
     var v = rooms(), t = s.t, at = +v.floor, on = v.on && at > 0, e = 1 - Math.exp(-6.5 * s.dt), f, i, k;
@@ -808,7 +831,7 @@
     var name = pane.id.replace('view-', ''), band = pane.querySelector('.band');
     if (!band || !SCENES[name]) return;
     var s = heads[pane.id] = stage(name, band, canvas), drag = null;
-    band.addEventListener('pointerdown', function (e) { if (!e.target.closest('button, select, input, label, a, .bx-plan, .bx-card')) { drag = { x: e.clientX, from: e.clientX, far: 0 }; s.far = 0; s.tugging = !s.def.explore; } });
+    band.addEventListener('pointerdown', function (e) { if (!s.def.play && !e.target.closest('button, select, input, label, a, .bx-plan, .bx-card')) { drag = { x: e.clientX, from: e.clientX, far: 0 }; s.far = 0; s.tugging = !s.def.explore; } });
     window.addEventListener('pointermove', function (e) {
       if (!drag) return;
       var dx = e.clientX - drag.x; drag.x = e.clientX; drag.far += Math.abs(dx); s.far = drag.far;
@@ -817,8 +840,9 @@
     }, { passive: true });
     ['pointerup', 'pointercancel'].forEach(function (n) { window.addEventListener(n, function () { if (drag) { s.tugging = false; s.tugTo = 0; } drag = null; }); });
     band.addEventListener('pointermove', function (e) { var r = band.getBoundingClientRect(); s.aim = [(e.clientX - r.left) / r.width * 2 - 1, (e.clientY - r.top) / r.height * 2 - 1]; }, { passive: true });
-    band.addEventListener('pointerleave', function () { s.aim = [0, 0]; });
+    band.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') s.aim = [0, 0]; });
     band.addEventListener('click', function (e) {
+      if (s.def.play) return;
       if (e.target.closest('button, select, input, label, a, .bx-plan, .bx-card')) return;
       if (toys) toys.touched = performance.now();
       var at = band.getBoundingClientRect();
@@ -855,12 +879,75 @@
   root.classList.add('has-3d');
 
   window.addEventListener('cl:view', function (e) {
+    shutToy();
     active = heads[e.detail.pane.id] || null;
     if (active) { active.host.insertBefore(canvas, active.host.firstChild); active.born = -e.detail.delay; active.vel = 0; active.yaw = 0; measure(active); }
     stages.forEach(function (s) { if (s.ctx) { s.born = -e.detail.delay - 0.5; measure(s); } });
     wake();
   });
   ['cl:save', 'cl:building-save'].forEach(function (n) { window.addEventListener(n, function () { if (active) poke(active); }); });
+
+  // ── The toy on each page: what can be touched, and where ───────────────────
+  var play = null, view = null, spots = [];
+  function spot(id, r, first) {
+    var v = view, w = v.VP[3] * M[12] + v.VP[7] * M[13] + v.VP[11] * M[14] + v.VP[15], k = Math.hypot(M[0], M[1], M[2]);
+    spots.push({ id: id, x: ((v.VP[0] * M[12] + v.VP[4] * M[13] + v.VP[8] * M[14] + v.VP[12]) / w * 0.5 + 0.5) * v.s.w, y: (0.5 - (v.VP[1] * M[12] + v.VP[5] * M[13] + v.VP[9] * M[14] + v.VP[13]) / w * 0.5) * v.s.h, r: r * k * v.s.h / 2 / (v.half * w), first: first || 0 });
+  }
+  function spotNear(s, x, y, coarse) {
+    var best = null; (s.spots || []).forEach(function (p) { var d = Math.hypot(p.x - x, p.y - y), r = Math.max(p.r, coarse ? 22 : 12); if (d < r && (!best || p.first > best.first || (p.first === best.first && d / r < best.off))) best = { id: p.id, off: d / r, first: p.first }; });
+    return best && best.id;
+  }
+  function spotBy(id) { var l = view && view.s.spots || []; for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
+  function flat(x, y) { return [(x - view.o[0]) / view.u, (view.o[1] - y) / view.u]; }
+  function onBall(x, y, id) {                             // which way the touched side of a ball faces
+    var p = spotBy(id); if (!p) return [0, 0, 1]; var a = (x - p.x) / p.r, b = (p.y - y) / p.r, l = Math.hypot(a, b); if (l > 0.98) { a *= 0.98 / l; b *= 0.98 / l; }
+    var z = Math.sqrt(Math.max(0, 1 - a * a - b * b)); return [a, view.c * b + view.n * z, -view.n * b + view.c * z];
+  }
+  function speak(id, text) { var p = spotBy(id); if (p && active && active.def.play) bubbleAt(active, text, p.x, p.y - p.r * 0.75); }
+  function shutToy() {
+    stages.forEach(function (s) { if (!s.def.play) return; s.def = SCENES[s.name]; s.host.classList.remove('is-play'); s.spots = null; s.aim = [0, 0]; s.yaw = s.vel = 0; s.born = 0; s.hand = null; if (s.setPlay) s.setPlay(false); });
+    if (play) play.close();
+  }
+  function openToy(s) {
+    shutToy(); s.def = Object.assign({ play: true }, play.defs[s.name]); s.host.classList.add('is-play'); s.yaw = s.vel = 0; s.born = -0.1;
+    var card = play.open(s.name, s.host), size = function () { s.card = [card.offsetWidth, card.offsetHeight]; }; size(); if (window.ResizeObserver) new ResizeObserver(size).observe(card);
+    s.setPlay(true); measure(s); viewport.scrollTo({ top: 0, behavior: 'smooth' });
+    if (touchy && window.clMotion && window.clMotion.needs()) {     // iPhones and iPads only share movement after a tap on a button
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'play-move'; b.textContent = 'Use tilting and shaking'; card.appendChild(b);
+      b.addEventListener('click', function () { window.clMotion.ask().then(function (ok) { if (ok) b.remove(); else b.textContent = 'Not allowed in this browser'; }); });
+    }
+  }
+  function hands(s) {                                     // tap, hold still, drag and throw, the same for every toy
+    var band = s.host, g = null;
+    function at(e) { var r = band.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+    function end(e, gone) {
+      if (!g || (e && e.pointerId !== g.pointer)) return;
+      var h = g, d = s.def; g = null; s.hand = null; clearTimeout(h.timer); band.classList.remove('is-carrying'); if (!d.play) return; toys.touched = performance.now();
+      if (performance.now() - h.last > 90) h.vx = h.vy = 0;        // it was held still before letting go
+      if (h.mode) d.drop && d.drop(h.id, h); else if (!gone && !h.hug && h.id !== null) { buzz(10); d.tap(h.id, h); }
+      if (d.release) d.release(h.id);
+    }
+    band.addEventListener('pointerdown', function (e) {
+      if (!s.def.play || g || (e.pointerType === 'mouse' && e.button) || e.target.closest('button, .play-card, select, a, input')) return;
+      var p = at(e), id = spotNear(s, p[0], p[1], e.pointerType !== 'mouse'); if (id === null && !s.def.spread) return;
+      toys.touched = performance.now(); g = s.hand = { id: id, pointer: e.pointerId, x: p[0], y: p[1], x0: p[0], y0: p[1], fx: 0, fy: 0, far: 0, vx: 0, vy: 0, last: performance.now(), mode: false };
+      if (s.def.down) s.def.down(id); var mine = g; g.timer = setTimeout(function () { if (g === mine && !g.mode && g.id !== null && s.def.play && s.def.hold) { g.hug = true; buzz([8, 40, 8]); toys.touched = performance.now(); s.def.hold(g.id, g); } }, 520);
+    });
+    band.addEventListener('touchstart', function (e) {     // dragging somebody does not scroll the page
+      if (!s.def.play || e.touches.length !== 1 || e.target.closest('button, .play-card')) return; var p = at(e.touches[0]), id = spotNear(s, p[0], p[1], true);
+      if (id !== null && !(s.def.soft && s.def.soft(id)) && e.cancelable) e.preventDefault();
+    }, { passive: false });
+    window.addEventListener('pointermove', function (e) {
+      if (!g || e.pointerId !== g.pointer || !s.def.play || !view) return;
+      var p = at(e), u = view.u, t = performance.now(), dx = (p[0] - g.x) / u, dy = (g.y - p[1]) / u, dt = Math.max(0.004, (t - g.last) / 1000);
+      if (!g.mode && Math.hypot(p[0] - g.x0, p[1] - g.y0) < 8) return;
+      if (!g.mode) { g.mode = true; clearTimeout(g.timer); band.classList.add('is-carrying'); try { band.setPointerCapture(e.pointerId); } catch (x) {} if (s.def.grab) s.def.grab(g.id, g); }
+      var k = Math.min(1, dt * 14), vx = dx / dt; g.turned = Math.abs(vx) > 1 && vx * g.vx < 0; g.vx += (vx - g.vx) * k; g.vy += (dy / dt - g.vy) * k; g.x = p[0]; g.y = p[1]; g.fx = (p[0] - g.x0) / u; g.fy = (g.y0 - p[1]) / u; g.far = Math.hypot(g.fx, g.fy); g.last = t;
+      toys.touched = t; if (s.def.drag && (g.id !== null || s.def.spread)) s.def.drag(g.id, dx, dy, g);
+    });
+    window.addEventListener('pointerup', function (e) { end(e); }); window.addEventListener('pointercancel', function (e) { end(e, true); });
+    band.addEventListener('pointermove', function (e) { if (s.def.play && e.pointerType === 'mouse' && !g) { var p = at(e); band.style.cursor = !e.target.closest('button, .play-card') && spotNear(s, p[0], p[1]) !== null ? 'grab' : ''; } });
+  }
 
   // ── Frames ─────────────────────────────────────────────────────────────────
   var Lx = [-0.46, 0.74, 0.49], light = null;
@@ -873,12 +960,17 @@
     var d = s.def, near = 1, far = 30, dist = 9, half = Math.tan(14 * PI / 180), asp = W / H, phone = s.w < 560;
     var grow = s.born < 0 ? 0 : 1 + Math.pow(2, -7 * s.born) * -cos(s.born * 7.5);        // springs up on arrival
     var fit = d.town ? (s.wide = half * dist * asp / 0.98, 0.98) : d.small ? 1.22 : clamp(s.w / 620, 0.74, 1) * (s.name === 'dashboard' ? (phone ? 0.8 : 0.98) : phone ? (s.name === 'tenants' ? 0.92 : 1.02) : 1.16);
-    var look = d.explore ? aimAt(s) : null;
+    var look = d.explore ? aimAt(s) : null, frame = null;
+    if (d.play) {                                         // a toy fills the header beside (or above) its card
+      var u = s.h / (2 * half * dist), side = window.innerWidth >= 1000, card = s.card || [0, 0], fw = side ? s.w - card[0] - 30 : s.w, fh = s.h - 74 - (side ? 12 : card[1] + 18);
+      fit = Math.min(fw * 0.95 / (d.wide * u), fh / (d.high * u)); frame = { cx: side ? (card[0] + 30) / s.w : 0, cy: 1 - 2 * (74 + fh / 2) / s.h }; s.span = s.w / (u * fit) / 2 + Math.abs(frame.cx) * s.w / (u * fit) / 2;
+    }
     var cx = look ? look.cx : d.small ? 0 : phone ? 0.54 : 1 - Math.min(0.6, (s.name === 'dashboard' ? 1.05 : 1.5) / asp), cy = look ? look.cy : d.small ? 0 : phone ? { dashboard: 0.28, tenants: -0.06 }[s.name] || 0.16 : s.name === 'dashboard' ? 0.14 : -0.06;
+    if (frame) { cx = frame.cx; cy = frame.cy; }
     var P = new Float32Array([1 / (half * asp), 0, 0, 0, 0, 1 / half, 0, 0, -cx, -cy, -(far + near) / (far - near), -1, 0, 0, -2 * far * near / (far - near), 0]);
 
     // camera looks slightly down; the model itself turns
-    var LP = light(d.town ? 4.6 : look && look.fit > 0.9 ? 4.2 : 3.1), lean = (look ? look.tilt : d.tilt || 0) + s.lean[1] * (look ? 0.06 : 0.22), c = cos(lean), n = sin(lean), eye = [0, n * dist, c * dist];
+    var LP = light(d.town || d.play ? 4.6 : look && look.fit > 0.9 ? 4.2 : 3.1), lean = (look ? look.tilt : d.tilt || 0) + s.lean[1] * (look ? 0.06 : 0.22), c = cos(lean), n = sin(lean), eye = [0, n * dist, c * dist];
     var V = new Float32Array([1, 0, 0, 0, 0, c, n, 0, 0, -n, c, 0, 0, 0, -dist, 1]), VP = mul(P, V);
 
     list.length = 0; reset();
@@ -889,10 +981,11 @@
       size(big); ry(look.yaw + s.yaw + (1 - Math.min(1, grow)) * 3); move(-look.x, -look.y, -look.z);
       s.ray = { M: M.slice(), k: big, eye: eye, c: c, n: n, half: half, asp: asp, cx: cx, cy: cy, VP: VP };
       push(); move(0, -0.1, 0); ground = M; pop();
+    } else if (d.play) { size(Math.max(0.001, fit * grow)); view = { s: s, VP: VP, half: half, dist: dist, c: c, n: n, u: s.h / (2 * half * dist) * fit, o: [(0.5 + cx / 2) * s.w, (0.5 - cy / 2) * s.h] }; spots = [];
     } else {
       var td = Math.min(0.03, s.dt); s.tugV = (s.tugV || 0) + (((s.tugTo || 0) * 0.6 - (s.tug || 0)) * 110 - (s.tugV || 0) * 7) * td; s.tug = (s.tug || 0) + s.tugV * td;
       move(s.tug, 0, 0); skew(-s.tug * 0.5, 0); size(Math.max(0.001, fit * grow)); move(0, d.small ? 0 : sin(s.t * 0.8) * 0.04, 0); ry(sway + s.yaw + s.lean[0] * 0.35 + (1 - Math.min(1, grow)) * 3); }
-    d.draw(s); pop();
+    if (d.play) { play.draw(s); s.spots = spots; } else d.draw(s); pop();
     var solid = list.length, wide = half * dist * asp;
     s.bits.forEach(function (b, i) {                      // little shapes drifting across the whole header
       var x = ((b.x + s.t * 0.012 * b.v) % 1) * 2 - 1, up = ((b.y + s.t * 0.018 * b.v) % 1) * 2 - 1, z = -1.5 - b.z * 2.5;
@@ -1014,12 +1107,16 @@
     return [((m[0] * x + m[4] * y + m[8] * z + m[12]) / w * 0.5 + 0.5) * explore.w, (0.5 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w * 0.5) * explore.h];
   }
   function bubble(text, x, y, z) {                        // what somebody says
-    var p = pixels(x, y, z), old = explore.host.querySelectorAll('.bx-beep'), long = 1200 + Math.min(1600, text.length * 45);
-    if (!p || active !== explore || explore.born < 1 || p[1] < 30 || p[1] > explore.h - 10) return;
+    var p = pixels(x, y, z); if (!p || active !== explore || explore.born < 1 || p[1] < 30 || p[1] > explore.h - 10) return;
+    bubbleAt(explore, text, p[0], p[1]);
+  }
+  function bubbleAt(s, text, x, y) {
+    var old = s.host.querySelectorAll('.bx-beep'), long = 1200 + Math.min(2200, text.length * 48), p = [x, y];
     if (old.length > 4) old[0].remove();
     var b = document.createElement('span');
-    b.className = 'bx-beep'; b.textContent = text; b.setAttribute('aria-hidden', 'true'); explore.host.appendChild(b);
-    var half = b.offsetWidth / 2 + 8; b.style.left = clamp(p[0], half, explore.w - half) + 'px'; b.style.top = Math.max(46, p[1]) + 'px'; b.style.animationDuration = long + 'ms';
+    b.className = 'bx-beep'; b.textContent = text; b.setAttribute('aria-hidden', 'true'); s.host.appendChild(b);
+    var half = b.offsetWidth / 2 + 8; b.style.left = clamp(p[0], half, Math.max(half, s.w - half)) + 'px'; b.style.top = Math.max(s.def.play ? 96 : 46, p[1]) + 'px'; b.style.animationDuration = long + 'ms'; b._at = [parseFloat(b.style.left), parseFloat(b.style.top), half * 2];
+    old.forEach(function (o) { if (o._at && Math.abs(o._at[0] - b._at[0]) < (o._at[2] + b._at[2]) / 2 - 12 && Math.abs(o._at[1] - b._at[1]) < 34) o.remove(); });      // never two on top of each other
     setTimeout(function () { b.remove(); }, long);
   }
   toys = window.ClToys ? window.ClToys({
@@ -1029,9 +1126,9 @@
   }) : null;
 
   // ── The list of secrets: only a game, kept on this device ──
-  var badge = null, note = null, noteTimer = 0;
+  var badge = null, badges = [], note = null, noteTimer = 0;
   function foundOne(name, n, all) {
-    if (badge) { badge.querySelector('b').textContent = n + '/' + all; badge.classList.remove('is-new'); void badge.offsetWidth; badge.classList.add('is-new'); }
+    badges.forEach(function (b) { b.querySelector('b').textContent = n + '/' + all; b.classList.remove('is-new'); void b.offsetWidth; b.classList.add('is-new'); });
     if (!note) { note = document.createElement('div'); note.className = 'secret-note'; note.setAttribute('role', 'status'); document.body.appendChild(note); void note.offsetWidth; }
     note.textContent = '';
     var k = document.createElement('span'), w = document.createElement('b'); k.textContent = 'Secret ' + n + ' of ' + all; w.textContent = name; note.appendChild(k); note.appendChild(w);
@@ -1051,22 +1148,37 @@
     });
     explore.host.addEventListener('click', function (e) { if (e.target.closest('.bx-floor, [data-act]')) walkTo(''); });
     explore.leave = function () { walkTo(''); };
+    explore.zoom = function (near) { if (near && !explore.close) go.click(); else if (!near && explore.close) walkTo(''); };
     label(); nav.appendChild(go); nav.appendChild(badge); top.appendChild(nav);
+    badges.push(badge);
+    play = window.ClPlay ? window.ClPlay({
+      C: C, rgb: rgb, clamp: clamp, smooth: smooth, bounce: bounce, shape: shape, box: box, draw: draw, push: push, pop: pop, move: move, size: size, rx: rx, ry: ry, rz: rz, skew: skew, basis: basis, MATTE: MATTE, GLOSS: GLOSS, METAL: METAL, GLOW: GLOW,
+      spot: spot, speak: speak, flat: flat, onBall: onBall, at: function (id) { var p = spotBy(id); return p && flat(p.x, p.y); }
+    }, toys) : null;
+    if (play) Object.keys(play.defs).forEach(function (n) {
+      var s = heads['view-' + n]; if (!s) return;
+      var bar = document.createElement('div'), b = document.createElement('button'), q = badge.cloneNode(true); bar.className = 'bx-visit play-bar'; b.type = 'button'; b.className = 'play-open'; b.textContent = play.defs[n].open; q.classList.add('play-secrets'); badges.push(q);
+      bar.appendChild(b); bar.appendChild(q); s.host.querySelector('.band-top').appendChild(bar); hands(s);
+      s.setPlay = function (on) { b.textContent = on ? 'Put it away' : play.defs[n].open; b.setAttribute('aria-expanded', on ? 'true' : 'false'); };
+      s.setPlay(false); b.addEventListener('click', function () { if (s.def.play) { shutToy(); measure(s); } else openToy(s); });
+    });
     back.className = 'modal-backdrop'; back.id = 'modal-secrets';
     back.innerHTML = '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-secrets-title"><div class="modal-header"><h3 class="modal-title" id="modal-secrets-title">Secrets</h3><button class="modal-close-btn" type="button" aria-label="Close">&times;</button></div><div class="modal-body"><p class="secret-lead"></p><button type="button" class="btn btn-quiet btn-sm secret-sound"></button><ul class="secret-list" data-lenis-prevent></ul></div></div>';
     document.body.appendChild(back);
     var sound = back.querySelector('.secret-sound'), list = back.querySelector('.secret-list');
     function mute() { sound.textContent = toys.quiet() ? 'Turn sounds on' : 'Turn sounds off'; }
-    function shut() { back.classList.remove('active'); badge.focus({ preventScroll: true }); }
-    badge.addEventListener('click', function () {
+    var from = badge;
+    function shut() { back.classList.remove('active'); from.focus({ preventScroll: true }); }
+    badges.forEach(function (one) { one.addEventListener('click', function () {
+      from = one;
       var n = toys.count(), all = toys.secrets.length; mute(); list.textContent = '';
-      back.querySelector('.secret-lead').textContent = n === all ? 'You found every one of them. Wow.' : 'Tap, pull, throw, shake and cuddle everything around the building. ' + n + ' of ' + all + ' found on this device.';
+      back.querySelector('.secret-lead').textContent = n === all ? 'You found every one of them. Wow.' : 'Every tab has something to play with. Tap, pull, throw, shake and cuddle everything. ' + n + ' of ' + all + ' found on this device.';
       toys.secrets.forEach(function (s) {
         var li = document.createElement('li'), b = document.createElement('b'), p = document.createElement('span'), got = toys.found[s[0]];
         if (got) li.className = 'is-found'; b.textContent = got ? s[1] : '???'; p.textContent = s[2]; li.appendChild(b); li.appendChild(p); list.appendChild(li);
       });
       back.classList.add('active'); back.querySelector('.modal-close-btn').focus({ preventScroll: true });
-    });
+    }); });
     sound.addEventListener('click', function () { toys.quiet(!toys.quiet()); mute(); });
     back.addEventListener('click', function (e) { if (e.target === back || e.target.closest('.modal-close-btn')) shut(); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && back.classList.contains('active')) shut(); });
@@ -1160,7 +1272,7 @@
   function placeLabels(s) {
     var v = rooms(), items = [], open = +v.floor, q = s.ray;
     if (v.on && !v.planning && !s.close && s.born > 0.8) {
-      if (open) (s.cells || []).forEach(function (c) { var on = v.room === c.room.id; items.push({ id: c.room.id, text: c.room.name, st: c.room.state, word: c.room.word, on: on, p: [c.x, (open - 1) * TALL + (on ? 1.02 : c.back ? 0.42 : 0.1), c.z + (on ? 0 : (c.back ? -1 : 1) * c.d * 0.44)], go: { floor: v.floor, room: c.room.id } }); });
+      if (open) (s.cells || []).forEach(function (c) { var on = v.room === c.room.id; items.push({ id: c.room.id, text: c.room.name, st: c.room.state, word: c.room.word, on: on, p: [c.x, (open - 1) * TALL + (on ? 1.3 : c.back ? ((c.room.people || []).length ? 0.95 : 0.42) : 0.1), c.z + (on ? 0 : (c.back ? -1 : 1) * c.d * 0.44)], go: { floor: v.floor, room: c.room.id } }); });
       else v.floors.forEach(function (f, i) { items.push({ id: 'f' + f.id, text: f.name, st: '', word: f.rooms.length ? f.rooms.length + (f.rooms.every(function (u) { return u.kind === 'shop'; }) ? ' shop' : ' room') + (f.rooms.length === 1 ? '' : 's') : '', y: (i + 0.5) * TALL, on4: plan(f), go: { floor: f.id, room: '' } }); });
     }
     var key = JSON.stringify(items.map(function (i) { return [i.id, i.text, i.st, i.word, i.on]; }));
@@ -1208,14 +1320,14 @@
     }
     var m = mul(s.ray.VP, s.ray.M), size = s.ray.k / (4.49 * 2) * s.h;       // pixels for one measure of the building
     list.forEach(function (p) {
-      var el = folkList.filter(function (b) { return b.dataset.id === p.id; })[0], x = p.p[0], y = p.p[1] + open * TALL + 0.42, z = p.p[2], w = m[3] * x + m[7] * y + m[11] * z + m[15];
+      var el = folkList.filter(function (b) { return b.dataset.id === p.id; })[0], x = p.p[0], y = p.p[1] + open * TALL, z = p.p[2], w = m[3] * x + m[7] * y + m[11] * z + m[15];
       if (!el) return;
-      var tight = p.slot * size < 104;                    // side by side in a small room: initials only
-      if (el._tight !== tight) { el._tight = tight; el.classList.toggle('is-tight', tight); el._w = el.offsetWidth; }
+      var tight = p.slot * size < 64, high = Math.round(p.tall * size + 6), room = Math.round(clamp(p.slot * size + (tight ? 0 : 14), 44, 150));      // side by side in a small room: only a letter under the feet
+      if (el._tight !== tight || Math.abs((el._high || 0) - high) > 3 || Math.abs((el._room || 0) - room) > 5) { el._tight = tight; el._high = high; el._room = room; el.classList.toggle('is-tight', tight); el.style.setProperty('--tall', high + 'px'); el.style.setProperty('--room', room + 'px'); el._w = el.offsetWidth; }
       var sx = ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w * 0.5 + 0.5) * s.w, sy = (0.5 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w * 0.5) * s.h;
-      if (p.held && carry.s) { sx = carry.s[0]; sy = carry.s[1] - 44; }
+      if (p.held && carry.s) { sx = carry.s[0]; sy = carry.s[1] + 20; }
       el.classList.toggle('is-held', p.held);
-      el.style.transform = 'translate(' + (sx - el._w / 2).toFixed(1) + 'px,' + (sy - el._h / 2).toFixed(1) + 'px)';
+      el.style.transform = 'translate(' + (sx - el._w / 2).toFixed(1) + 'px,' + (sy - el._high).toFixed(1) + 'px)';
     });
   }
   folkTags.addEventListener('pointerdown', function (e) {
@@ -1223,7 +1335,7 @@
     if (!b || press || (e.pointerType === 'mouse' && e.button)) return;
     press = { id: b.dataset.id, x: e.clientX, y: e.clientY, pointer: e.pointerId };
   });
-  folkTags.addEventListener('click', function (e) { var b = e.target.closest('.bx-person'); if (b) window.dispatchEvent(new CustomEvent('cl:person', { detail: { person: b.dataset.id } })); });
+  folkTags.addEventListener('click', function (e) { var b = e.target.closest('.bx-person'); if (b) { hello[b.dataset.id] = 2.2; buzz(8); if (toys) { toys.touched = performance.now(); toys.tone([[420, 640], [520, 780]], 'sine', 0.1); } } if (b) window.dispatchEvent(new CustomEvent('cl:person', { detail: { person: b.dataset.id } })); });
   window.addEventListener('pointermove', function (e) {
     if (!press || e.pointerId !== press.pointer) return;
     if (!carry) {
@@ -1273,6 +1385,36 @@
   explore.host.addEventListener('pointerleave', function () { if (!grab) { explore.over = null; if (toys) toys.focus = toys.over = null; } });
   window.addEventListener('cl:rooms', function () { measure(explore); });
 
+  // ── Fingers: everything a mouse does by hovering, a touch, a scroll or the phone itself does too ──
+  var rested = 0, touchy = window.matchMedia('(hover: none), (pointer: coarse)').matches, lastTop = viewport.scrollTop, lastPinch = 0;
+  function follow(e) {                                    // everybody looks at the finger, wherever on the page it is
+    var t = e.touches && e.touches[0], s = active; if (!t || !s) return; touchy = true;
+    var r = s.host.getBoundingClientRect(); s.aim = [clamp((t.clientX - r.left) / r.width * 2 - 1, -1.2, 1.2), clamp((t.clientY - r.top) / r.height * 2 - 1, -1.2, 1.5)];
+    if (s === explore && toys && !grab) toys.focus = t.clientY < r.bottom ? reach(explore, t.clientX - r.left, t.clientY - r.top) : null;
+    clearTimeout(rested); rested = setTimeout(function () { if (active) active.aim = [0, 0]; if (toys && !grab) toys.focus = null; }, 3200);
+  }
+  ['touchstart', 'touchmove'].forEach(function (n) { window.addEventListener(n, follow, { passive: true, capture: true }); });
+  viewport.addEventListener('scroll', function () {       // models swing along when the page is pushed
+    var y = viewport.scrollTop, d = y - lastTop; lastTop = y; if (!touchy || !active || Math.abs(d) > 400) return;
+    if (!active.def.explore && !active.def.play && y < active.h) active.vel = clamp(active.vel + d * 0.035, -9, 9);
+    stages.forEach(function (s) { if (s.ctx && s.on && !s.def.town) s.vel = clamp(s.vel + d * 0.03, -7, 7); });
+  }, { passive: true });
+  explore.host.addEventListener('touchmove', function (e) {          // two fingers apart: closer. Together: back
+    if (e.touches.length !== 2) { lastPinch = 0; return; } var a = e.touches[0], b = e.touches[1], d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    if (!lastPinch) lastPinch = d; else if (rooms().on && !rooms().planning && explore.zoom && (d > lastPinch * 1.35 || d < lastPinch * 0.7)) { explore.zoom(d > lastPinch); lastPinch = d; buzz(12); }
+  }, { passive: true });
+  explore.host.addEventListener('touchend', function () { lastPinch = 0; });
+  window.addEventListener('cl:shake', function () {       // the whole phone was shaken
+    if (!active || !toys) return; toys.touched = performance.now(); buzz([20, 40, 20]);
+    if (active.def.play) { active.def.shake(); return; }
+    if (active === explore) { toys.startle(0, 0, 99); cars.forEach(function (c) { if (!c.held && !c.jump && c.y < 0.1) { c.vy = 2.4; c.rollTo += TAU; c.mood = 'dizzy'; c.mt = 2; } }); (explore.folk || []).forEach(function (p) { hello[p.id] = 1.6; }); } else { active.vel = 16; poke(active); }
+  });
+  setInterval(function () {                               // with no mouse to hint at it, somebody calls out now and then
+    if (!touchy || !toys || document.hidden || active !== explore || !explore.on || grab || carry || !rooms().on || rooms().planning || performance.now() - toys.touched < 7000 || viewport.scrollTop > explore.h * 0.6 || document.querySelector('.modal-backdrop.active')) return;
+    var seen = toys.thing.filter(function (c) { if (c.none || c.gone || c.key || c.plain) return false; var m = middle(c), p = pixels(m[0], m[1], m[2]); return p && p[0] > 20 && p[0] < explore.w - 20 && p[1] > 60 && p[1] < explore.h && thingAt(explore, p[0], p[1]) === c; });
+    if (seen.length) toys.invite(seen[Math.random() * seen.length | 0]);
+  }, 6500);
+
   var raf = 0, then = 0, dead = false;
   function showing(s) { return s.on && s.w > 0 && s.h > 0 && (s.ctx || s === active); }
   function wake() { if (!raf && !dead && !document.hidden && stages.some(showing)) { then = performance.now(); raf = requestAnimationFrame(frame); } }
@@ -1319,7 +1461,7 @@
 
   canvas.addEventListener('webglcontextlost', function () { dead = true; canvas.remove(); root.classList.remove('has-3d'); });
   window.clScene = { stats: function () { return { scale: scale, parts: list.length, running: !!raf, size: [canvas.width, canvas.height], error: gl.getError() }; }, poke: function () { if (active) poke(active); },
-    toys: toys, pixels: pixels, middle: middle, stages: stages, under: function (x, y, coarse) { return thingAt(explore, x, y, coarse); },
+    toys: toys, play: play, spotBy: spotBy, pixels: pixels, middle: middle, stages: stages, under: function (x, y, coarse) { return thingAt(explore, x, y, coarse); },
     cars: function () {                                   // where the cars are on the header, for checking
       var q = explore.ray, g = site(rooms()); if (!q) return [];
       var m = mul(q.VP, q.M);
