@@ -763,6 +763,16 @@ function formatCurrency(val) {
   return currencyFormatter.format(val);
 }
 
+// The same figure without the currency code, for dense tables where the
+// column heading already says what the number is.
+const amountFormatter = new Intl.NumberFormat('en-LK', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2
+});
+function formatAmount(val) {
+  return amountFormatter.format(val);
+}
+
 // Crawl database for unique names and categories in designated funds to build datalist auto-completes
 function updateTitheAutocompleteDatalists() {
   const names = new Set();
@@ -1360,14 +1370,14 @@ function renderGrid() {
         td.style.fontWeight = '600';
       } else if (col.type === 'number') {
         const val = parseFloat(w.offering) || 0;
-        td.textContent = formatCurrency(val);
+        td.textContent = formatAmount(val);
         td.classList.add('cell-editable');
         td.addEventListener('dblclick', () => makeCellEditable(td, dateKey, col.id, 'offering'));
       } else if (col.id === 'rentalRevenue') {
         // Rental revenue display (calculated read-only sum)
         const isOverridden = w.rentalOverride !== undefined;
         const val = isOverridden ? parseFloat(w.rentalOverride) : (parseFloat(w.calculatedRental) || 0);
-        td.textContent = formatCurrency(val);
+        td.textContent = formatAmount(val);
         td.style.color = val > 0 ? 'var(--apple-green-text)' : 'var(--apple-secondary)';
         td.style.fontWeight = val > 0 ? '700' : 'normal';
 
@@ -1399,7 +1409,7 @@ function renderGrid() {
           cellVal = w.customCells[col.id];
         }
         if (col.type === 'inflow' || col.type === 'outflow') {
-          td.textContent = formatCurrency(parseFloat(cellVal) || 0);
+          td.textContent = formatAmount(parseFloat(cellVal) || 0);
         } else {
           td.textContent = cellVal;
         }
@@ -1413,7 +1423,7 @@ function renderGrid() {
     const expTd = document.createElement('td');
     let weekExpSum = 0;
     if (w.outgoings) w.outgoings.forEach(e => weekExpSum += parseFloat(e.amount) || 0);
-    expTd.textContent = formatCurrency(weekExpSum);
+    expTd.textContent = formatAmount(weekExpSum);
     expTd.style.color = weekExpSum > 0 ? 'var(--apple-red-solid)' : 'var(--apple-secondary)';
     tr.appendChild(expTd);
 
@@ -1421,7 +1431,7 @@ function renderGrid() {
     const deltaTd = document.createElement('td');
     deltaTd.className = 'col-delta';
     const delta = w.calculatedDelta;
-    deltaTd.textContent = formatCurrency(delta);
+    deltaTd.textContent = formatAmount(delta);
     if (delta > 0) {
       deltaTd.classList.add('delta-positive');
     } else if (delta < 0) {
@@ -1433,7 +1443,7 @@ function renderGrid() {
     const monthlyBalanceTd = document.createElement('td');
     monthlyBalanceTd.className = 'col-monthly-balance';
     const mb = w.calculatedMonthlyBalance;
-    monthlyBalanceTd.textContent = formatCurrency(mb);
+    monthlyBalanceTd.textContent = formatAmount(mb);
     if (mb > 0) {
       monthlyBalanceTd.classList.add('delta-positive');
     } else if (mb < 0) {
@@ -1444,7 +1454,7 @@ function renderGrid() {
     // Rolling Balance cell
     const balanceTd = document.createElement('td');
     balanceTd.className = 'col-balance';
-    balanceTd.textContent = formatCurrency(w.calculatedBalance);
+    balanceTd.textContent = formatAmount(w.calculatedBalance);
     tr.appendChild(balanceTd);
 
     // Row deletion actions (Delete row)
