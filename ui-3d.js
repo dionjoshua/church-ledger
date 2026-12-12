@@ -202,12 +202,42 @@
   var PEOPLE = [C.cobalt, C.pink, C.green, C.tang, C.sun, C.wine];
   var NO_ROOMS = { on: true, floor: '', room: '', floors: [{ id: '1', name: 'Ground floor', rooms: [] }, { id: '2', name: '1st floor', rooms: [] }, { id: '3', name: '2nd floor', rooms: [] }] };
   function rooms() { return window.clRooms || NO_ROOMS; }
-  // Every room is a box on the floor plan (building-core.js): 36 by 24 squares, the street at the bottom
-  function layout(list) {
-    var gx = (HALF_W * 2 - 0.12) / 36, gz = (HALF_D * 2 - 0.12) / 24;
-    return list.filter(function (r) { return r.box; }).map(function (room) {
-      var b = room.box, z = (b.y + b.h / 2 - 12) * gz;
-      return { room: room, x: (b.x + b.w / 2 - 18) * gx, z: z, w: b.w * gx, d: b.h * gz, back: z < 0, left: b.x === 0, right: b.x + b.w === 36, edge: z < 0 ? b.y === 0 : b.y + b.h === 24 };
+  // The floor plan (building-core.js) turned into walls, floors and rooms to draw. Worked out
+  // once for every change: building.js hands over new objects whenever something moves.
+  var GX = (HALF_W * 2 - 0.12) / 36, GZ = (HALF_D * 2 - 0.12) / 24;
+  function real(r) { return { x: (r.x + r.w / 2 - 18) * GX, z: (r.y + r.h / 2 - 12) * GZ, w: r.w * GX, d: r.h * GZ }; }
+  function wall(e, off, outer, inner) {                   // one straight piece; its ends reach round the corners
+    var flat = e.side % 2 === 0, L = e.len * (flat ? GX : GZ), a = e.a > 0 ? outer : e.a < 0 ? inner : 0, b = e.b > 0 ? outer : e.b < 0 ? inner : 0;
+    var mid = L / 2 + (b - a) / 2, x = (e.x - 18) * GX, z = (e.y - 12) * GZ, out = (e.side < 2 ? 1 : -1) * off;
+    return { x: flat ? x + mid : x + out, z: flat ? z + out : z + mid, half: (L + a + b) / 2, L: L, len: e.len, side: e.side, flat: flat, tag: e.tag };
+  }
+  function plan(f) {
+    if (f._plan) return f._plan;
+    var K = window.BuildingCalc, places = {}, deck = {}, all = f.rooms.concat(f.areas || []).filter(function (r) { return r.box; });
+    all.forEach(function (r) { places[r.id] = r.box; if (r.kind === 'balcony') deck[r.id] = 1; });
+    var g = K.ground(f.shape, places, function (id) { return deck[id]; }), rects = K.rectsOf(g.floor);
+    function at(grid) { return function (x, y) { return grid[K.square(x, y)] ? 1 : 0; }; }
+    var cells = all.map(function (r) {
+      var tiles = K.parts(r.box), m = real(K.mainRect(r.box)), rail = !!deck[r.id], back = m.z < 0, walls = [];
+      var sides = K.edges(K.squares(tiles), at(g.floor)).filter(function (e) { return e.tag === (rail ? 0 : 1); }).map(function (e) { return wall(e, -0.035, -0.015, 0.055); });
+      if (rail) walls = sides;
+      else if (r.kind !== 'corridor') {
+        var door = sides.slice().sort(function (a, b) { return (b.side === (back ? 0 : 2) ? 100 : 0) + b.len - (a.side === (back ? 0 : 2) ? 100 : 0) - a.len; })[0];
+        sides.forEach(function (w) {
+          if (w !== door) { walls.push(w); return; }
+          var h = (w.half - 0.13) / 2;                    // the doorway
+          if (h > 0.03) [-1, 1].forEach(function (d) { walls.push({ x: w.x + (w.flat ? d * (0.13 + h) : 0), z: w.z + (w.flat ? 0 : d * (0.13 + h)), half: h, flat: w.flat }); });
+        });
+      }
+      return { room: r, x: m.x, z: m.z, w: m.w, d: m.d, back: back, tiles: tiles.map(real), walls: walls };
+    });
+    var slabs = rects.map(real), outer = K.edges(g.floor, at(g.balcony));
+    return (f._plan = {
+      rooms: cells.filter(function (c) { return c.room.state; }), areas: cells.filter(function (c) { return !c.room.state && !deck[c.room.id]; }), decks: cells.filter(function (c) { return deck[c.room.id]; }),
+      slabs: slabs, outer: outer.map(function (e) { return wall(e, 0.03, 0.07, 0); }), top: outer.map(function (e) { return wall(e, 0.1, 0.14, -0.06); }),
+      big: rects.length ? real(K.mainRect({ x: -4, y: -4, w: 44, h: 32, shape: rects })) : { x: 0, z: 0, w: 1, d: 1 },
+      plain: slabs.length === 1 && rects[0].w === 36 && rects[0].h === 24,
+      x0: Math.min.apply(null, slabs.map(function (r) { return r.x - r.w / 2; })), x1: Math.max.apply(null, slabs.map(function (r) { return r.x + r.w / 2; })), z0: Math.min.apply(null, slabs.map(function (r) { return r.z - r.d / 2; })), z1: Math.max.apply(null, slabs.map(function (r) { return r.z + r.d / 2; }))
     });
   }
   var tint = {};
@@ -249,6 +279,69 @@
     else if (busy && !folk.length) person(w * 0.25 + sin(t * 0.5 + i * 2) * w * 0.25, -out * 0.22 + cos(t * 0.37 + i) * 0.05, PEOPLE[i % PEOPLE.length], t + i);
     else if (!busy && kind !== 'hotel') block(w * 0.25, 0.08, -out * 0.2, 0.09, 0.08, 0.08, rgb('c79a63'));          // a box left behind
   }
+  var GROUND = { hall: rgb('f3d3ae'), kitchen: rgb('ffe9a8'), bathroom: rgb('b9e6f5'), corridor: rgb('f6eadb'), stairs: rgb('e6dccf'), store: rgb('e2d3c0'), balcony: rgb('d99a63') }, ROAD = rgb('4a4340');
+  // Kitchens, halls and the rest, furnished to fit. Drawn for a space 0.9 wide and 0.7 deep
+  function fit(c, w, d) { size(Math.min(1.25, c.w / w, c.d / d)); }
+  function decorate(c, t) {
+    var kind = c.room.kind, i, k;
+    if (kind === 'corridor') { var wide = c.w > c.d; block(0, 0.004, 0, wide ? c.w / 2 - 0.1 : Math.min(0.12, c.w / 4), 0.008, wide ? Math.min(0.12, c.d / 4) : c.d / 2 - 0.1, C.tang, MATTE, 0.006); return; }
+    push();
+    if (kind === 'stairs') { size(c.w / 0.9, 1, c.d / 0.7); for (i = 0; i < 6; i++) block(0, 0.03 + i * 0.03, 0.24 - i * 0.095, 0.36, 0.03 + i * 0.03, 0.048, i % 2 ? C.white : C.sky, MATTE, 0.012); pop(); return; }
+    fit(c, 0.94, 0.76);
+    if (kind === 'kitchen') {
+      block(-0.06, 0.1, -0.25, 0.32, 0.1, 0.08, C.white); block(-0.06, 0.21, -0.25, 0.33, 0.014, 0.09, C.brown, GLOSS, 0.012); block(0.36, 0.19, -0.25, 0.075, 0.19, 0.085, C.sky, GLOSS);
+      for (i = 0; i < 2; i++) { push(); move(-0.24 + i * 0.15, 0.232, -0.25); size(0.05, 0.06, 0.05); draw(shape.coin, C.ink); pop(); }
+      push(); move(-0.24, 0.27, -0.25); size(0.055, 0.04, 0.055); draw(shape.button, C.tang); pop();
+      for (i = 0; i < 2; i++) { k = (t * 0.5 + i / 2) % 1; push(); move(-0.24 + sin(t * 2 + i) * 0.02, 0.31 + k * 0.26, -0.25); size(0.015 + 0.03 * sin(k * PI)); draw(shape.ball, C.white, MATTE, true); pop(); }
+      block(0.05, 0.1, 0.14, 0.2, 0.014, 0.11, C.tang, GLOSS, 0.012); block(0.05, 0.045, 0.14, 0.03, 0.045, 0.03, C.brown);
+      for (i = -1; i <= 1; i += 2) block(0.05 + i * 0.28, 0.05, 0.14, 0.045, 0.05, 0.045, C.brown);
+    } else if (kind === 'hall') {
+      block(0, 0.004, 0.06, 0.36, 0.008, 0.23, C.rose, MATTE, 0.006);
+      block(0, 0.06, -0.22, 0.3, 0.05, 0.1, C.cobalt, MATTE, 0.03); block(0, 0.14, -0.3, 0.3, 0.1, 0.035, C.cobalt, MATTE, 0.03);
+      for (i = -1; i <= 1; i += 2) { block(i * 0.31, 0.09, -0.22, 0.035, 0.08, 0.11, C.cobalt, MATTE, 0.03); block(i * 0.13, 0.13, -0.24, 0.08, 0.05, 0.03, i < 0 ? C.sun : C.white, MATTE, 0.028); }
+      block(0, 0.07, 0.08, 0.16, 0.014, 0.09, C.white, GLOSS, 0.012); block(0, 0.03, 0.08, 0.03, 0.03, 0.03, C.brown);
+      plant(0.4, 0.22, 0.7);
+    } else if (kind === 'bathroom') {
+      block(-0.18, 0.07, -0.16, 0.22, 0.07, 0.13, C.white, GLOSS, 0.05); block(-0.18, 0.135, -0.16, 0.18, 0.012, 0.09, C.sky, GLOSS, 0.01);
+      block(0.24, 0.05, -0.16, 0.06, 0.05, 0.08, C.white, GLOSS, 0.04); block(0.24, 0.12, -0.27, 0.08, 0.1, 0.03, C.white, GLOSS);
+      block(0.32, 0.09, 0.2, 0.08, 0.09, 0.06, C.white); block(-0.15, 0.004, 0.16, 0.14, 0.008, 0.08, C.pink, MATTE, 0.006);
+    } else if (kind === 'store') {
+      [[-0.26, 0.1, -0.2, 0.11], [0, 0.08, -0.22, 0.09], [-0.2, 0.27, -0.2, 0.07], [0.27, 0.12, -0.16, 0.12], [0.18, 0.06, 0.16, 0.07]].forEach(function (b, n) { block(b[0], b[1], b[2], b[3], b[1] < 0.2 ? b[1] : 0.07, b[3] * 0.85, n % 2 ? rgb('c79a63') : rgb('d9b27c')); });
+    }
+    pop();
+  }
+  function balcony(c) {
+    c.tiles.forEach(function (r) { block(r.x, 0.03, r.z, r.w / 2, 0.045, r.d / 2, C.brown, MATTE, 0.01); block(r.x, 0.08, r.z, r.w / 2 - 0.01, 0.012, r.d / 2 - 0.01, GROUND.balcony, MATTE, 0.01); });
+    c.walls.forEach(function (w) {
+      block(w.x, 0.33, w.z, w.flat ? w.half : 0.022, 0.018, w.flat ? 0.022 : w.half, C.white, GLOSS, 0.014);
+      for (var n = Math.max(2, Math.round(w.half * 2 / 0.15)), i = 0; i < n; i++) { var o = (i + 0.5) / n * 2 - 1; block(w.x + (w.flat ? o * w.half : 0), 0.2, w.z + (w.flat ? 0 : o * w.half), 0.011, 0.12, 0.011, C.white, MATTE, 0.01); }
+    });
+    push(); move(c.x, 0.09, c.z);
+    var long = c.w > c.d, e = (long ? c.w : c.d) / 2 - 0.13;
+    if (e > 0.12) { plant(long ? -e : 0, long ? 0 : -e, 0.55); push(); move(long ? e - 0.05 : 0, 0, long ? 0 : e - 0.05); block(0, 0.06, 0, 0.07, 0.015, 0.07, C.lime); block(0, 0.13, -0.065, 0.07, 0.07, 0.012, C.lime); pop(); }
+    pop();
+  }
+  // The road in front: two cars, street lamps and people walking by
+  function street(t) {
+    var i, k, L = 2.9;
+    block(0, -0.05, 0.02, 2.4, 0.05, 1.76, C.rust);       // pavement around the building
+    block(0, -0.07, 2.32, L, 0.04, 0.54, ROAD, MATTE, 0.03); block(0, -0.05, 2.98, L, 0.05, 0.12, C.rust);
+    for (i = -4; i <= 4; i++) if (i) block(i * 0.62, -0.028, 2.32, 0.15, 0.004, 0.022, C.sun, MATTE, 0.003);
+    for (i = -2; i <= 2; i++) block(0, -0.028, 2.32 + i * 0.2, 0.2, 0.004, 0.05, C.white, MATTE, 0.003);       // crossing
+    for (i = 0; i < 2; i++) {
+      var way = i ? -1 : 1; k = (t * (0.085 + i * 0.02) + i * 0.45) % 1;
+      push(); move((k * 2 - 1) * (L - 0.1) * way, -0.02, 2.32 + way * 0.26); size(Math.max(0.001, Math.min(1, smooth(k * 9), smooth((1 - k) * 9)))); if (i) ry(PI);
+      block(0, 0.12, 0, 0.25, 0.065, 0.125, i ? C.lime : C.cobalt, GLOSS, 0.05); block(-0.03, 0.22, 0, 0.14, 0.055, 0.105, C.white, GLOSS, 0.045); block(0.245, 0.12, 0, 0.012, 0.025, 0.09, C.sun, GLOW, 0.01);
+      for (k = 0; k < 4; k++) { push(); move(k & 1 ? 0.14 : -0.14, 0.055, k & 2 ? 0.115 : -0.115); rx(PI / 2); size(0.055, 0.14, 0.055); draw(shape.coin, C.ink); pop(); }
+      pop();
+    }
+    for (i = -1; i <= 1; i += 2) {
+      push(); move(i * 1.3, 0, 1.68); block(0, 0.35, 0, 0.018, 0.35, 0.018, C.brown); move(0, 0.74, 0); size(0.07); draw(shape.ball, C.sun, GLOW); pop();
+      plant(i * 2.24, 1.6, 0.9);
+      k = ((t * 0.05 * (i < 0 ? 1 : 0.8) + (i + 1) * 0.2) % 1 * 2 - 1) * 2.2 * i;
+      person(k, 2.98 - (i > 0 ? 1.28 : 0), i < 0 ? C.sun : C.lime, t * 1.6 + i, 1);
+    }
+  }
   // Everybody in a room walks about in front of the beds; each has their own spot
   function drawFolk(s, c, t, x, e, lift) {
     var list = c.room.people || [], n = list.length, per = Math.max(1, Math.min(n, Math.floor(c.w / 0.24))), rows = Math.ceil(n / per), out = c.back ? -1 : 1;
@@ -279,57 +372,58 @@
       return true;
     }
     s.cells = null; s.folk = [];
-    block(0, -0.05, 0.1, 2.15, 0.05, 1.62, C.rust);       // pavement
-    plant(-1.98, 1.42, 1); plant(1.98, 1.42, 1);
+    street(t);
 
     for (f = 0; f < 3; f++) {
       push();
       if (!piece(f)) { pop(); continue; }
-      var o = x.open[f], cells = layout(v.floors[f].rooms), h = (TALL - 0.06) * (1 - 0.78 * smooth(o)), wall = f === 1 ? C.white : C.cream;
+      var o = x.open[f], pl = plan(v.floors[f]), cells = pl.rooms, h = (TALL - 0.06) * (1 - 0.78 * smooth(o)), paint = f === 1 ? C.white : C.cream;
       move(0, 0, x.hot[f] * 0.2);
-      block(0, 0.03, 0, HALF_W + 0.06, 0.045, HALF_D + 0.06, x.hot[f] > 0.4 ? C.sun : C.brown, MATTE, 0.04);
-      for (i = -1; i <= 1; i += 2) {
-        push(); move(0, 0.07 + h / 2, i * (HALF_D - 0.03)); size(1, h / TALL, 1); draw(box(HALF_W, TALL / 2, 0.04, 0.025), wall, MATTE); pop();
-        push(); move(i * (HALF_W - 0.03), 0.07 + h / 2, 0); size(1, h / TALL, 1); draw(box(0.04, TALL / 2, HALF_D, 0.025), wall, MATTE); pop();
-      }
+      pl.slabs.forEach(function (r) {
+        block(r.x, 0.03, r.z, r.w / 2 + 0.12, 0.045, r.d / 2 + 0.12, x.hot[f] > 0.4 ? C.sun : C.brown, MATTE, 0.04);
+        if (o < 0.1) block(r.x, TALL - 0.025, r.z, r.w / 2 + 0.06, 0.02, r.d / 2 + 0.06, paint, MATTE, 0.015);       // seen where the floor above is smaller
+      });
+      pl.outer.forEach(function (w) { push(); move(w.x, 0.07 + h / 2, w.z); size(1, h / TALL, 1); draw(w.flat ? box(w.half, TALL / 2, 0.04, 0.025) : box(0.04, TALL / 2, w.half, 0.025), paint, MATTE); pop(); });
+      pl.decks.forEach(balcony);
       var shut = 1 - smooth(o * 2.2);
-      if (shut > 0.02) for (var side = 0; side < 4; side++) {   // windows, shop fronts and awnings
-        var wide = side % 2 === 0, many = wide ? 4 : 3;
-        push(); ry(side * PI / 2); move(0, 0.42, (wide ? HALF_D : HALF_W) + 0.01); size(1, shut, 1);
-        if (!f && !side) {
-          for (i = -1; i <= 1; i++) {
-            block(i * 1.16, -0.06, 0, 0.44, 0.2, 0.025, C.sun, GLOW);
-            for (k = 0; k < 5; k++) { push(); move(i * 1.16 + (k - 2) * 0.19, 0.22, 0.14); rx(0.6); draw(box(0.095, 0.03, 0.21, 0.028), k % 2 ? C.white : C.pink); pop(); }
+      if (shut > 0.02) pl.outer.forEach(function (w, side) {    // windows, shop fronts and awnings along every outer wall
+        var fronts = !f && !w.side && !w.tag && w.len > 8 ? Math.round(w.len / 12) : 0, many = Math.round(w.len / 8.5), gap = w.L / (fronts || many || 1);
+        if (!w.tag && !many) return;
+        push(); move(w.x, 0.42, w.z); ry(w.side * PI / 2); move(0, 0, 0.04); size(1, shut, 1);
+        if (w.tag) { if (w.len > 2) { draw(box(0.15, 0.29, 0.02, 0.02), C.brown, MATTE); move(0, 0, 0.012); draw(box(0.12, 0.26, 0.02, 0.02), C.sun, GLOW); } }       // the door to a balcony
+        else if (fronts) {
+          for (i = 0; i < fronts; i++) {
+            var sx = (i - (fronts - 1) / 2) * gap;
+            block(sx, -0.06, 0, 0.44, 0.2, 0.025, C.sun, GLOW);
+            for (k = 0; k < 5; k++) { push(); move(sx + (k - 2) * 0.19, 0.22, 0.14); rx(0.6); draw(box(0.095, 0.03, 0.21, 0.028), k % 2 ? C.white : C.pink); pop(); }
+            if (i) block(sx - gap / 2, -0.09, 0.005, 0.09, 0.25, 0.03, C.cobalt, GLOSS);
           }
-          for (i = -1; i <= 1; i += 2) block(i * 0.58, -0.09, 0.005, 0.09, 0.25, 0.03, C.cobalt, GLOSS);
         } else for (i = 0; i < many; i++) {               // lit where somebody is in
           var who = cells.length ? cells[(i + side * 2) % cells.length].room.state : '', lit = who ? who !== 'empty' && who !== 'free' : sin(t * 0.5 + i * 2.3 + side + f * 1.7) > 0, g = lit ? 1 : 0.08;
-          push(); move((i - (many - 1) / 2) * (wide ? 0.84 : 0.72), 0, 0);
+          push(); move((i - (many - 1) / 2) * gap, 0, 0);
           draw(box(0.2, 0.22, 0.02, 0.02), C.brown, MATTE); move(0, 0, 0.012);
           draw(box(0.165, 0.185, 0.02, 0.02), [0, 1, 2].map(function (c) { return C.cobalt[c] * 0.6 * (1 - g) + C.sun[c] * g; }), [0.2, 0, g * 0.6, 0]);
           pop();
         }
         pop();
-      }
+      });
       if (o > 0.02) {                                     // inside: rooms, people and furniture
         if (on && f + 1 === at) s.cells = cells;
-        block(0, 0.075, 0, HALF_W - 0.06, 0.012, HALF_D - 0.06, C.cream, MATTE, 0.01);
-        cells.forEach(function (c, i) {
+        pl.slabs.forEach(function (r) { block(r.x, 0.075, r.z, r.w / 2, 0.012, r.d / 2, C.cream, MATTE, 0.01); });
+        cells.concat(pl.areas).forEach(function (c, i) {
           var id = c.room.id, pick = v.room === id, hot = (s.over && s.over.room === id) || (carry && carry.over === id), was = x.rise[id] || 0, out = c.back ? -1 : 1;
           was = x.rise[id] = was + ((pick ? 0.16 : hot ? 0.07 : 0) - was) * e;
-          push(); move(c.x, 0.1 + was, c.z); size(1, Math.max(0.01, bounce(clamp(o * 1.25 - i * 0.03, 0, 1))), 1);
-          draw(box(c.w / 2 - 0.03, 0.03, c.d / 2 - 0.03, 0.028), STATE[c.room.state], pick ? [0.4, 0, 0.3 + 0.15 * sin(t * 5), 0] : MATTE);
-          for (var d = -1; d <= 1; d += 2) block(d * (c.w / 4 + 0.05), 0.15, -out * (c.d / 2 - 0.05), c.w / 4 - 0.08, 0.14, 0.02, C.white, MATTE, 0.018);   // wall with a doorway
-          if (!c.left) block(-c.w / 2 + 0.035, 0.15, 0, 0.02, 0.14, c.d / 2 - 0.04, C.white, MATTE, 0.018);
-          if (!c.right) block(c.w / 2 - 0.035, 0.15, 0, 0.02, 0.14, c.d / 2 - 0.04, C.white, MATTE, 0.018);
-          if (!c.edge) block(0, 0.15, out * (c.d / 2 - 0.05), c.w / 2 - 0.04, 0.14, 0.02, C.white, MATTE, 0.018);
+          push(); move(0, 0.1 + was, 0); size(1, Math.max(0.01, bounce(clamp(o * 1.25 - i * 0.03, 0, 1))), 1);
+          c.tiles.forEach(function (r) { push(); move(r.x, 0, r.z); draw(c.tiles.length > 1 ? box(r.w / 2, 0.03, r.d / 2, 0.004) : box(r.w / 2 - 0.03, 0.03, r.d / 2 - 0.03, 0.028), c.room.state ? STATE[c.room.state] : GROUND[c.room.kind], pick ? [0.4, 0, 0.3 + 0.15 * sin(t * 5), 0] : MATTE); pop(); });
+          c.walls.forEach(function (w) { block(w.x, 0.15, w.z, w.flat ? w.half : 0.02, 0.14, w.flat ? 0.02 : w.half, C.white, MATTE, 0.018); });
+          move(c.x, 0, c.z);
           move(0, 0.03, 0);
-          furnish(c, t, i);
+          if (c.room.state) furnish(c, t, i); else decorate(c, t);
           if (pick) { push(); move(0, 0.6 + sin(t * 3.5) * 0.05, 0); ry(t * 2); size(0.12); draw(shape.star, C.sun, GLOW); pop(); }
           pop();
-          if (s.cells) drawFolk(s, c, t, x, e, was);
+          if (s.cells && c.room.state) drawFolk(s, c, t, x, e, was);
         });
-        if (!cells.some(function (c) { return c.z - c.d / 2 < -0.1; })) {                          // the back is a landing until more rooms are added
+        if (pl.plain && !pl.areas.length && !cells.some(function (c) { return c.z - c.d / 2 < -0.1; })) {                          // the back is a landing until more rooms are added
           push(); move(0, 0.08, 0); size(1, Math.max(0.01, smooth(o)), 1);
           for (i = 0; i < 5; i++) block(-1.35 + i * 0.16, 0.04 + i * 0.035, -0.75, 0.08, 0.04 + i * 0.035, 0.28, C.sky);
           plant(1.4, -0.8, 1); plant(0.2, -0.85, 0.8);
@@ -344,11 +438,14 @@
     }
     push();
     if (piece(3)) {                                       // roof with a water tank and a flag
-      block(0, 0.03, 0, HALF_W + 0.1, 0.05, HALF_D + 0.1, C.brown, MATTE, 0.04);
-      for (i = -1; i <= 1; i += 2) { block(0, 0.14, i * (HALF_D + 0.04), HALF_W + 0.08, 0.07, 0.04, C.cream); block(i * (HALF_W + 0.04), 0.14, 0, 0.04, 0.07, HALF_D + 0.08, C.cream); }
-      block(-1.1, 0.32, -0.4, 0.34, 0.24, 0.3, C.cobalt, GLOSS, 0.12);
-      push(); move(1.2, 0.45, 0.4); size(0.7, 0.4, 0.7); draw(shape.rod, C.brown); pop();
-      for (i = 0; i < 6; i++) block(1.28 + i * 0.085, 0.74 + sin(t * 5 - i * 0.9) * 0.02 * i, 0.4 + sin(t * 4 - i) * 0.018 * i, 0.05, 0.1, 0.015, C.lime, GLOSS, 0.012);
+      var under = plan(v.floors[2]), big = under.big, tx = Math.min(1.2, big.w / 2 - 0.2), tz = Math.min(0.4, big.d / 2 - 0.2);
+      under.slabs.forEach(function (r) { block(r.x, 0.03, r.z, r.w / 2 + 0.16, 0.05, r.d / 2 + 0.16, C.brown, MATTE, 0.04); });
+      under.top.forEach(function (w) { block(w.x, 0.14, w.z, w.flat ? w.half : 0.04, 0.07, w.flat ? 0.04 : w.half, C.cream); });
+      push(); move(big.x, 0, big.z);
+      if (big.w > 1.3 && big.d > 0.9) block(-tx + 0.1, 0.32, -tz, 0.34, 0.24, 0.3, C.cobalt, GLOSS, 0.12);
+      push(); move(tx, 0.45, tz); size(0.7, 0.4, 0.7); draw(shape.rod, C.brown); pop();
+      for (i = 0; i < 6; i++) block(tx + 0.08 + i * 0.085, 0.74 + sin(t * 5 - i * 0.9) * 0.02 * i, tz + sin(t * 4 - i) * 0.018 * i, 0.05, 0.1, 0.015, C.lime, GLOSS, 0.012);
+      pop();
     }
     pop();
   }
@@ -357,8 +454,9 @@
     var v = rooms(), r = s.rect, at = v.on ? +v.floor : 0, e = 1 - Math.exp(-5 * s.dt), phone = s.w < 560, px = 4.49 / Math.max(1, s.h);
     var look = s.look || (s.look = { yaw: -0.5 }), room = v.room && s.cells && s.cells.filter(function (c) { return c.room.id === v.room; })[0];
     var b = v.on && r && r.w > 40 ? r : { x: s.w * (phone ? 0.52 : 0.6), y: s.h * 0.1, w: s.w * (phone ? 0.46 : 0.36), h: s.h * 0.8 };
-    var want = at ? { x: room ? room.x * 0.7 : 0, y: (at - 1) * TALL + 0.15, z: room ? room.z * 0.5 : 0, tilt: 0.86, fit: Math.min(b.w / 4.4, b.h / 4) * px * (room ? 1.3 : 1) }
-      : { x: 0, y: 1.3, z: 0, tilt: 0.34, fit: Math.min(b.w / 4.6, b.h / 4.5) * px };
+    var open = at && plan(v.floors[at - 1]), over = open ? Math.max(1, (open.x1 - open.x0) / 3.6, (open.z1 - open.z0) / 2.6) : 1;       // a floor that was built outwards needs a wider view
+    var want = at ? { x: room ? room.x * 0.7 : 0, y: (at - 1) * TALL + 0.15, z: room ? room.z * 0.5 : 0, tilt: 0.86, fit: Math.min(b.w / 4.4, b.h / 4) * px * (room ? 1.3 : 1) / over }
+      : { x: 0, y: 1.2, z: 0.35, tilt: 0.38, fit: Math.min(b.w / 5, b.h / 4.7) * px };
     if (v.planning) want.fit = 0;                         // makes way for the drawing board
     want.cx = (b.x + b.w / 2) / s.w * 2 - 1; want.cy = 1 - (b.y + b.h / 2) / s.h * 2;
     Object.keys(want).forEach(function (k) { look[k] = look[k] === undefined || s.born < 0 ? want[k] : look[k] + (want[k] - look[k]) * e; });
@@ -714,16 +812,17 @@
       for (var i = 0; i < 3; i++) { var p = (lo[i] - o[i]) / d[i], r = (hi[i] - o[i]) / d[i]; n = Math.max(n, Math.min(p, r)); f = Math.min(f, Math.max(p, r)); }
       return n <= f && f > 0 ? n : 1e9;
     }
+    function whole(f, pad, y0, y1) { var p = plan(v.floors[f]); return Math.min.apply(null, [1e9].concat(p.slabs.concat(p.decks).map(function (r) { return slab([r.x - r.w / 2 - pad, y0, r.z - r.d / 2 - pad], [r.x + r.w / 2 + pad, y1, r.z + r.d / 2 + pad]); }))); }
     var best = 1e9, res = null, n;
     if (+v.floor) {
       var y = (v.floor - 1) * TALL;
-      (s.cells || []).forEach(function (c) { n = slab([c.x - c.w / 2, y + 0.05, c.z - c.d / 2], [c.x + c.w / 2, y + 0.36, c.z + c.d / 2]); if (n < best) { best = n; res = { floor: v.floor, room: c.room.id }; } });
+      (s.cells || []).forEach(function (c) { c.tiles.forEach(function (r) { n = slab([r.x - r.w / 2, y + 0.05, r.z - r.d / 2], [r.x + r.w / 2, y + 0.36, r.z + r.d / 2]); if (n < best) { best = n; res = { floor: v.floor, room: c.room.id }; } }); });
       if (res) return res;
-      if (slab([-HALF_W, y - 0.02, -HALF_D], [HALF_W, y + 0.2, HALF_D]) < 1e9) return { floor: v.floor, room: '' };
-      for (var g = v.floor - 2; g >= 0; g--) if (slab([-HALF_W, g * TALL, -HALF_D], [HALF_W, (g + 1) * TALL, HALF_D]) < 1e9) return { floor: String(g + 1), room: '' };
+      if (whole(v.floor - 1, 0, y - 0.02, y + 0.2) < 1e9) return { floor: v.floor, room: '' };
+      for (var g = v.floor - 2; g >= 0; g--) if (whole(g, 0, g * TALL, (g + 1) * TALL) < 1e9) return { floor: String(g + 1), room: '' };
       return { floor: '', room: '' };                     // beside the building: step back out
     }
-    for (var f = 0; f < 3; f++) { n = slab([-HALF_W - 0.1, f * TALL, -HALF_D - 0.15], [HALF_W + 0.1, (f + 1) * TALL + (f === 2 ? 0.35 : 0), HALF_D + 0.2]); if (n < best) { best = n; res = { floor: String(f + 1), room: '' }; } }
+    for (var f = 0; f < 3; f++) { n = whole(f, 0.12, f * TALL, (f + 1) * TALL + (f === 2 ? 0.35 : 0)); if (n < best) { best = n; res = { floor: String(f + 1), room: '' }; } }
     return res;
   }
   function choose(p) { window.dispatchEvent(new CustomEvent('cl:pick', { detail: p })); }
@@ -731,7 +830,7 @@
     var v = rooms(), items = [], open = +v.floor, q = s.ray;
     if (v.on && !v.planning && s.born > 0.8) {
       if (open) (s.cells || []).forEach(function (c) { var on = v.room === c.room.id; items.push({ id: c.room.id, text: c.room.name, st: c.room.state, word: c.room.word, on: on, p: [c.x, (open - 1) * TALL + (on ? 1.02 : c.back ? 0.42 : 0.1), c.z + (on ? 0 : (c.back ? -1 : 1) * c.d * 0.44)], go: { floor: v.floor, room: c.room.id } }); });
-      else v.floors.forEach(function (f, i) { items.push({ id: 'f' + f.id, text: f.name, st: '', word: f.rooms.length ? f.rooms.length + (f.rooms.every(function (u) { return u.kind === 'shop'; }) ? ' shop' : ' room') + (f.rooms.length === 1 ? '' : 's') : '', y: (i + 0.5) * TALL, go: { floor: f.id, room: '' } }); });
+      else v.floors.forEach(function (f, i) { items.push({ id: 'f' + f.id, text: f.name, st: '', word: f.rooms.length ? f.rooms.length + (f.rooms.every(function (u) { return u.kind === 'shop'; }) ? ' shop' : ' room') + (f.rooms.length === 1 ? '' : 's') : '', y: (i + 0.5) * TALL, on4: plan(f), go: { floor: f.id, room: '' } }); });
     }
     var key = JSON.stringify(items.map(function (i) { return [i.id, i.text, i.st, i.word, i.on]; }));
     if (key !== tagKey) {
@@ -753,7 +852,7 @@
     function seen(x, y, z) { var w = m[3] * x + m[7] * y + m[11] * z + m[15]; return [(m[0] * x + m[4] * y + m[8] * z + m[12]) / w, (m[1] * x + m[5] * y + m[9] * z + m[13]) / w]; }
     items.forEach(function (it, i) {
       var at = it.p ? seen(it.p[0], it.p[1], it.p[2]) : [-9, 0], el = tagList[i], wide = el._w;
-      if (!it.p) for (var c = 0; c < 4; c++) { var a = seen(c & 1 ? HALF_W : -HALF_W, it.y, c & 2 ? HALF_D : -HALF_D); if (a[0] > at[0]) at = a; }   // floor tags hang at the right-hand corner
+      if (!it.p) for (var c = 0; c < 4; c++) { var a = seen(c & 1 ? it.on4.x1 : it.on4.x0, it.y, c & 2 ? it.on4.z1 : it.on4.z0); if (a[0] > at[0]) at = a; }   // floor tags hang at the right-hand corner
       var x = (at[0] * 0.5 + 0.5) * s.w - (it.p ? wide / 2 : 14), y = (0.5 - at[1] * 0.5) * s.h;
       el.style.visibility = it.p && Math.abs(at[0]) > 0.97 ? 'hidden' : '';       // the room is out of the picture
       el.style.transform = 'translate(' + clamp(x, 8, edge - wide).toFixed(1) + 'px,' + (y - el.offsetHeight / 2).toFixed(1) + 'px)';
@@ -812,7 +911,7 @@
       var q = +v.floor && ray(explore, x, y), k = q && ((v.floor - 1) * TALL + 0.13 - q.o[1]) / q.d[1];
       if (q && k > 0) {
         carry.p = [clamp(q.o[0] + q.d[0] * k, -HALF_W - 0.5, HALF_W + 0.5), clamp(q.o[2] + q.d[2] * k, -HALF_D - 0.5, HALF_D + 0.6)];
-        (explore.cells || []).forEach(function (c) { if (Math.abs(carry.p[0] - c.x) < c.w / 2 && Math.abs(carry.p[1] - c.z) < c.d / 2) carry.over = c.room.id; });
+        (explore.cells || []).forEach(function (c) { if (c.tiles.some(function (r) { return Math.abs(carry.p[0] - r.x) < r.w / 2 && Math.abs(carry.p[1] - r.z) < r.d / 2; })) carry.over = c.room.id; });
       }
     }
     // resting on a floor button opens that floor
