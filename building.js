@@ -428,9 +428,9 @@
     } else if (up && all.length) {
       var s = S(), now = C.monthOf(C.today()), used = all.filter(function (u) { return ['empty', 'free'].indexOf(info[u.id].state) < 0; }).length;
       var rent = C.money(C.list(s.tenancies).reduce(function (a, t) { return a + C.rentOwed(s, t, now); }, 0));
-      card = '<div class="bx-name">Whole building</div><p class="bx-who">' + used + ' of ' + all.length + ' in use</p><p class="bx-money' + (rent > 0 ? ' is-owed' : '') + '">' + (rent > 0 ? cash(rent) + ' rent still owed' : 'All rent is paid') + '</p><p class="bx-note">Tap a floor to look inside.</p>';
+      card = '<div class="bx-name">Whole building</div><p class="bx-who">' + used + ' of ' + all.length + ' in use</p><p class="bx-money' + (rent > 0 ? ' is-owed' : '') + '">' + (rent > 0 ? cash(rent) + ' rent still owed' : 'All rent is paid') + '</p><p class="bx-note">Tap a floor to look inside.' + carHint() + '</p>';
     } else {
-      card = '<div class="bx-name">Your building</div><p class="bx-note">' + (up ? 'Add your shops and rooms and they appear in the building.' : !store || (!store.status.loaded && !store.status.error) ? 'Loading your rooms…' : !store.status.loaded ? 'Can’t reach the building records. Check the internet connection.' : 'Your current rooms are on the top floor. Tap a floor to look inside, move people or change the rooms.') + '</p>' +
+      card = '<div class="bx-name">Your building</div><p class="bx-note">' + (up ? 'Add your shops and rooms and they appear in the building.' : !store || (!store.status.loaded && !store.status.error) ? 'Loading your rooms…' : !store.status.loaded ? 'Can’t reach the building records. Check the internet connection.' : 'Your current rooms are on the top floor. Tap a floor to look inside, move people or change the rooms.' + carHint()) + '</p>' +
         acts(up ? btn('add-unit', 'Add shop or room', '', 'btn-primary') : setup);
     }
     var cardEl = explorer.querySelector('.bx-card'), busy = document.activeElement;
@@ -461,6 +461,7 @@
   window.addEventListener('cl:move', function (e) { movePerson(e.detail.person, e.detail.room); });
   window.addEventListener('cl:person', function (e) { openPerson(e.detail.person); });
 
+  function carHint() { return document.documentElement.classList.contains('has-3d') ? ' The cars are yours to play with: tap one, or pick it up and throw it.' : ''; }
   function alsoHere(f) {
     var n = {}, list = areas(f);
     list.forEach(function (a) { var k = areaName(a); n[k] = (n[k] || 0) + 1; });
