@@ -1033,7 +1033,7 @@ ipcMain.handle('copy-receipt', async (event, filePath) => {
 // 4. Export to Excel
 ipcMain.handle('export-excel', async (event, exportData) => {
   try {
-    const { mainGrid, tenants, outgoings } = exportData;
+    const { mainGrid, tenants, outgoings, extraSheets } = exportData;
     const wb = XLSX.utils.book_new();
 
     if (mainGrid) {
@@ -1048,6 +1048,9 @@ ipcMain.handle('export-excel', async (event, exportData) => {
       const wsOut = XLSX.utils.json_to_sheet(outgoings);
       XLSX.utils.book_append_sheet(wb, wsOut, "Operating Expenses");
     }
+    (extraSheets || []).forEach(sheet => {
+      if (sheet.rows && sheet.rows.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sheet.rows), sheet.name);
+    });
 
     const { filePath } = await dialog.showSaveDialog({
       title: 'Export Master Data to Excel',
@@ -1103,10 +1106,13 @@ ipcMain.handle('import-data', async (event) => {
         return { success: false, error: "Invalid backup file format." };
       }
 
+      const building = parsed.building; // building records are kept apart from the ledger
+      delete parsed.building;
+
       const { dbPath } = getPaths();
       safeWriteJSON(dbPath, parsed);
       
-      return { success: true, data: parsed };
+      return { success: true, data: parsed, building };
     }
     return { success: false, canceled: true };
   } catch (err) {

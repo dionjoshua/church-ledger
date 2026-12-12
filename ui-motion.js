@@ -22,8 +22,8 @@
   var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var finePointer = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
   var animate = !!gsap && !reduceMotion;
-  var TONES = { dashboard: 'lime', grid: 'cobalt', tenants: 'tangerine', governance: 'sun' };
-  var DEEP = { lime: '#10301c', cobalt: '#0a1440', tangerine: '#3a1005', sun: '#2e2302' };
+  var TONES = { dashboard: 'lime', grid: 'cobalt', tenants: 'tangerine', hotel: 'rose', governance: 'sun' };
+  var DEEP = { lime: '#10301c', cobalt: '#0a1440', tangerine: '#3a1005', rose: '#3d0a22', sun: '#2e2302' };
 
   function revealAll() { root.classList.remove('motion-pending'); }
 
