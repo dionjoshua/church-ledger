@@ -461,7 +461,7 @@
   window.addEventListener('cl:move', function (e) { movePerson(e.detail.person, e.detail.room); });
   window.addEventListener('cl:person', function (e) { openPerson(e.detail.person); });
 
-  function carHint() { return document.documentElement.classList.contains('has-3d') ? ' The cars are yours to play with: tap one, or pick it up and throw it.' : ''; }
+  function carHint() { return document.documentElement.classList.contains('has-3d') ? ' Everything around it is alive: tap, pull, throw or cuddle anybody you see.' : ''; }
   function alsoHere(f) {
     var n = {}, list = areas(f);
     list.forEach(function (a) { var k = areaName(a); n[k] = (n[k] || 0) + 1; });
