@@ -31,7 +31,7 @@
 </head>
 <body class="tone-lime">
   <!-- Opening title card (first visit of a session only) and page-change colour flood -->
-  <div class="intro" aria-hidden="true"><div class="intro-word">Redemption House</div><div class="intro-sub">Ledger &amp; estate</div></div>
+  <div class="intro" aria-hidden="true"><svg class="intro-mark" viewBox="0 0 100 100"><rect width="100" height="100" rx="23" fill="#10301c"/><g fill="#b8f15f"><path class="pane" d="M31 42.6h16.6V20.2A19 19 0 0 0 31 39z"/><path class="pane" d="M52.4 20.2v22.4H69V39a19 19 0 0 0-16.6-18.8z"/><path class="pane" d="M31 47.4h16.6V82H31z"/><path class="pane" d="M52.4 47.4H69V82H52.4z"/></g></svg><div class="intro-word">Redemption House</div><div class="intro-sub">Ledger &amp; estate</div></div>
   <div class="curtain" aria-hidden="true"></div>
 
   <div class="app">
@@ -44,7 +44,7 @@
           <button class="control-btn minimize" id="win-minimize" title="Minimize" aria-label="Minimize window"></button>
           <button class="control-btn maximize" id="win-maximize" title="Maximize" aria-label="Maximize window"></button>
         </div>
-        <div class="brand"><svg class="brand-mark" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="23" fill="#10301c"/><path fill="#b8f15f" d="M31 42.6h16.6V20.2A19 19 0 0 0 31 39zM52.4 20.2v22.4H69V39a19 19 0 0 0-16.6-18.8zM31 47.4h16.6V82H31zM52.4 47.4H69V82H52.4z"/></svg><span class="brand-name">Redemption House</span></div>
+        <div class="brand"><svg class="brand-mark" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="23" fill="#10301c"/><g fill="#b8f15f"><path class="pane" d="M31 42.6h16.6V20.2A19 19 0 0 0 31 39z"/><path class="pane" d="M52.4 20.2v22.4H69V39a19 19 0 0 0-16.6-18.8z"/><path class="pane" d="M31 47.4h16.6V82H31z"/><path class="pane" d="M52.4 47.4H69V82H52.4z"/></g></svg><span class="brand-name">Redemption House</span></div>
         <label class="profile-pill" title="Switch ledger">
           <select id="profile-switcher" class="profile-switcher" aria-label="Switch ledger profile">
             <option value="church">Church ledger</option>
@@ -720,5 +720,6 @@
   <script src="vendor/gsap.min.js"></script>
   <script src="vendor/lenis.min.js"></script>
   <script src="ui-motion.js"></script>
+  <script src="ui-alive.js"></script>
 </body>
 </html>

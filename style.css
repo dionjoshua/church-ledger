@@ -508,7 +508,7 @@ html.dark-theme .theme-toggle .i-sun, html:not(.dark-theme) .theme-toggle .i-moo
   font-weight: 800;
   font-stretch: 75%;
   line-height: 0.84;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.012em;
   white-space: nowrap;
 }
 .view-title .ch { display: inline-block; will-change: transform; }
@@ -1521,3 +1521,98 @@ html.dark-theme .cal-bar.is-booked, html.dark-theme .cal-bar.is-missed, html.dar
 @media (max-width: 520px) {
   .bld-copy { grid-template-columns: 1fr 1fr; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 }
+
+
+/* ==========================================================================
+   Alive layer (ui-alive.js). Everything here only applies while it is running.
+   ========================================================================== */
+.alive-canvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1200; pointer-events: none; }
+
+/* Header: folds away and turns as you scroll; art shifts as an Android phone tilts */
+.is-alive .band { --p: 0; }
+.is-alive .band-art { translate: var(--gx, 0px) calc(-50% + var(--gy, 0px)); rotate: calc(var(--p) * 38deg); scale: calc(1 + var(--p) * 0.28); }
+.is-alive .band .view-title { translate: 0 calc(var(--p) * 46px); scale: calc(1 - var(--p) * 0.14); transform-origin: left bottom; }
+.is-alive .view-header.band { touch-action: pan-y; cursor: default; }
+.is-alive #view-tenants .band-art .art-el { transition: fill 0.7s var(--ease); }
+.band-art .art-coin { fill: var(--on-field); }
+.band-art .art-star { fill: var(--field-2); }
+.band-art .art-shoot { stroke: var(--on-field); stroke-width: 5; stroke-linecap: round; opacity: 0; }
+
+/* Ink from the touch point */
+.ink-clip { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; }
+.ink { position: absolute; border-radius: 50%; background: currentColor; }
+.icon-pill, .flow-tab, .sub-tab-btn, .cal-cell, .btn-add-payment, .panel-btn { position: relative; }
+.cal-bar { position: absolute; }
+.is-alive .btn:active { transform: none; }
+
+/* Sliding highlight */
+.is-alive .bld-tabs, .is-alive .sub-ledger-tabs, .is-alive .flow-switch-container { position: relative; }
+.has-pill > .flow-tab, .has-pill > .sub-tab-btn { z-index: 1; }
+.has-pill > .flow-tab.active, .has-pill > .sub-tab-btn.active { background: transparent; }
+.pill-mark { position: absolute; border-radius: 999px; background: var(--text); pointer-events: none; }
+
+/* Light across tiles */
+.is-alive .tile::after, .is-alive .telemetry-card.stat::after, .is-alive .modal-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.5s var(--ease);
+  background: radial-gradient(340px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--field) 15%, transparent), transparent 70%);
+}
+.is-alive .tile.is-lit::after, .is-alive .telemetry-card.stat.is-lit::after { opacity: 1; }
+.is-alive .modal-card::after { display: none; }
+html.is-alive:not(.dark-theme) .tile::after { background: radial-gradient(340px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--field) 20%, transparent), transparent 70%); }
+.is-alive .telemetry-card.stat { transform: perspective(900px) rotateX(calc(var(--rx, 0) * 7deg)) rotateY(calc(var(--ry, 0) * 9deg)); }
+.is-alive .telemetry-card.stat:hover { transform: perspective(900px) translateY(-6px) rotateX(calc(var(--rx, 0) * 7deg)) rotateY(calc(var(--ry, 0) * 9deg)); }
+
+/* Popups */
+.is-alive .modal-card { transition: opacity 0.25s var(--ease), transform 0.35s var(--ease); }
+@media (max-width: 760px) {
+  .is-alive .modal-header { position: relative; touch-action: none; cursor: grab; }
+  .is-alive .modal-header::before { content: ""; position: absolute; left: 50%; top: 10px; width: 42px; height: 5px; margin-left: -21px; border-radius: 9px; background: var(--line-2); }
+}
+.is-alive .form-group input, .is-alive .form-group select { transition: border-color 0.2s, box-shadow 0.35s var(--spring), background-color 0.2s, transform 0.35s var(--spring); }
+.is-alive .form-group input:focus { transform: translateY(-1px); }
+.is-alive .form-group:focus-within label { color: var(--brand); transition: color 0.25s; }
+
+/* The app redraws the whole Ledger on each tap; only a newly opened Sunday should move */
+.is-alive .sub-ledger-container { animation: none; }
+.is-alive .month-tenant-card:hover { transform: translateY(-4px) scale(1.012); }
+.line-ghost { position: fixed; z-index: 1100; pointer-events: none; background: var(--tile); border-radius: 14px; }
+
+/* Calendar */
+.is-alive .cal-bar { transition: transform 0.4s var(--spring), box-shadow 0.3s; }
+.is-alive .cal-bar:hover { transform: translateY(-3px); box-shadow: var(--shadow-float); z-index: 2; }
+.cal-head .cal-days > span { transition: color 0.2s, transform 0.4s var(--spring); }
+.cal-head .is-over { color: var(--brand); transform: translateY(-3px) scale(1.14); }
+.is-alive .cal-bar i { animation: owes 2.2s ease-in-out infinite; }
+@keyframes owes { 50% { box-shadow: 0 0 0 1.5px #fff, 0 0 0 6px rgba(224, 64, 26, 0.35); } }
+.is-alive .badge-unpaid::before, .is-alive .badge-partial::before { animation: blink 2s ease-in-out infinite; }
+
+/* Chart */
+#dashboard-svg-chart { touch-action: pan-y; }
+.chart-area { fill: url(#chart-fade); pointer-events: none; }
+.fade-a { stop-color: var(--brand); stop-opacity: 0.2; }
+.fade-b { stop-color: var(--brand); stop-opacity: 0; }
+.chart-cross { stroke: var(--brand); stroke-width: 1.5; stroke-dasharray: 3 5; opacity: 0; transition: opacity 0.25s; pointer-events: none; }
+.chart-cross.is-on { opacity: 0.8; }
+.chart-spark { fill: var(--brand); pointer-events: none; filter: drop-shadow(0 0 7px var(--brand)); transition: opacity 0.4s; }
+.chart-dot-revenue.is-near { r: 8px; }
+/* Out of the page flow, so the empty tooltip cannot make the whole page shift */
+#chart-tooltip { position: fixed !important; top: 0; left: 0; }
+#chart-tooltip.is-gliding { transition: left 0.22s var(--ease), top 0.22s var(--ease), opacity 0.2s; }
+
+/* Opening card */
+.intro-mark { width: clamp(84px, 13vw, 150px); height: auto; margin-bottom: 8px; animation: markIn 0.7s var(--spring) both; }
+.intro-mark .pane { transform-box: fill-box; transform-origin: center; animation: paneIn 0.6s var(--spring) both; }
+.intro-mark .pane:nth-child(1) { --dx: -26px; --dy: -26px; animation-delay: 0.22s; }
+.intro-mark .pane:nth-child(2) { --dx: 26px; --dy: -26px; animation-delay: 0.3s; }
+.intro-mark .pane:nth-child(3) { --dx: -26px; --dy: 26px; animation-delay: 0.38s; }
+.intro-mark .pane:nth-child(4) { --dx: 26px; --dy: 26px; animation-delay: 0.46s; }
+@keyframes markIn { from { transform: scale(0) rotate(-30deg); } }
+@keyframes paneIn { from { transform: translate(var(--dx), var(--dy)) scale(0.2); opacity: 0; } }
+.intro-fly { position: fixed; z-index: 950; transform-origin: 0 0; pointer-events: none; }

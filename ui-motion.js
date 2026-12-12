@@ -191,6 +191,7 @@
     if (!pane) return;
     if (!animate) { revealAll(); return; }
     delay = delay || 0;
+    window.dispatchEvent(new CustomEvent('cl:view', { detail: { pane: pane, delay: delay } }));
 
     var band = pane.querySelector('.band');
     var title = pane.querySelector('[data-split]');
@@ -386,7 +387,7 @@
   }
   var tableHost = document.querySelector('.viewport-inner');
   if (tableHost) {
-    new MutationObserver(queueLabels).observe(tableHost, { childList: true, subtree: true, characterData: true });
+    new MutationObserver(queueLabels).observe(tableHost, { childList: true, subtree: true });
     queueLabels();
   }
 
