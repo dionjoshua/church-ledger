@@ -47,6 +47,7 @@
       "building.js",
       "xlsx.full.min.js",
       "ui-motion.js",
+      "ui-3d.js",
       "ui-alive.js",
       "vendor/**/*"
     ],

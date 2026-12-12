@@ -114,7 +114,7 @@
 
       out.textContent = '';
       var cols = [];
-      if (cur) out.appendChild(stat(cur, 'odo-cur'));
+      if (cur) { var label = stat('', 'odo-cur'); label.appendChild(stat(cur, 'odo-cur-text')); out.appendChild(label); }
       Array.prototype.forEach.call(intPart, function (ch) {
         if (ch >= '0' && ch <= '9') { var c = column(+ch); cols.push(c); out.appendChild(c); }
         else out.appendChild(stat(ch));
