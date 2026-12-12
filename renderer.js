@@ -18,6 +18,7 @@ const views = {
   dashboard: document.getElementById('view-dashboard'),
   grid: document.getElementById('view-grid'),
   tenants: document.getElementById('view-tenants'),
+  hotel: document.getElementById('view-hotel'),
   governance: document.getElementById('view-governance')
 };
 
@@ -122,6 +123,7 @@ async function init() {
     updateTitheAutocompleteDatalists();
     setupEventListeners();
     switchView('dashboard');
+    if (window.Building && activeProfile !== 'personal') window.Building.start();
     initMobileAccessPanel();
     refreshPersonalProfiles();
     pollAdminRequests();
@@ -188,6 +190,8 @@ function applyProfileCustomizations() {
   const govTab = document.querySelector('.nav-item[data-view="governance"]');
   if (tenantsTab) tenantsTab.style.display = isPersonal ? 'none' : 'flex';
   if (govTab) govTab.style.display = isPersonal ? 'none' : 'flex';
+  const hotelTab = document.querySelector('.nav-item[data-view="hotel"]');
+  if (hotelTab) hotelTab.style.display = isPersonal ? 'none' : 'flex';
   
   // Update sidebar section title
   const sidebarSectionTitle = document.querySelector('.nav-section-title');
@@ -840,6 +844,7 @@ function switchView(viewName) {
     dashboard: document.getElementById('view-dashboard'),
     grid: document.getElementById('view-grid'),
     tenants: document.getElementById('view-tenants'),
+    hotel: document.getElementById('view-hotel'),
     governance: document.getElementById('view-governance')
   };
   Object.keys(allViews).forEach(key => {
@@ -861,6 +866,9 @@ function switchView(viewName) {
     renderGrid();
   } else if (viewName === 'tenants') {
     renderTenants();
+    if (window.Building) window.Building.render();
+  } else if (viewName === 'hotel') {
+    if (window.Building) window.Building.render();
   }
 }
 
@@ -1255,13 +1263,19 @@ function renderGrid() {
       const rosterDiv = document.createElement('div');
       rosterDiv.className = 'month-tenant-roster';
 
+      // From the month the building account starts, rent is recorded on the
+      // Building page. A month that already holds rent here keeps its cards.
+      const rentMoved = window.Building && window.Building.tookOver(mKey) &&
+        !Object.values((db.months[mKey] && db.months[mKey].tenants) || {}).some(t => t && t.paid);
+
       // Query monthly data
       if (!db.months[mKey]) {
         db.months[mKey] = { tenants: {} };
       }
 
       // Populate default rooms in months if they are missing
-      Object.keys(db.settings.tenantRates).forEach(tId => {
+      const rosterIds = rentMoved ? [] : Object.keys(db.settings.tenantRates);
+      rosterIds.forEach(tId => {
         if (!db.months[mKey].tenants[tId]) {
           db.months[mKey].tenants[tId] = {
             paid: false,
@@ -1273,7 +1287,7 @@ function renderGrid() {
       });
 
       // Loop through tenants
-      Object.keys(db.settings.tenantRates).forEach(tId => {
+      rosterIds.forEach(tId => {
         const tName = db.settings.tenantNames[tId] || tId;
         const baseRate = db.settings.tenantRates[tId] || 0.00;
         const tenantData = db.months[mKey].tenants[tId];
@@ -1406,7 +1420,9 @@ function renderGrid() {
         rosterDiv.appendChild(card);
       });
 
-      if (Object.keys(db.settings.tenantRates).length === 0) {
+      if (rentMoved) {
+        rosterDiv.innerHTML = `<p class="rent-moved">Rent for this month is recorded on the Building page.</p>`;
+      } else if (Object.keys(db.settings.tenantRates).length === 0) {
         rosterDiv.innerHTML = `<p style="font-size:11px;color:var(--apple-secondary);padding:6px 0;">No active commercial leases. Register rooms in 'Room Setup'.</p>`;
       }
 
@@ -1488,8 +1504,12 @@ function renderGrid() {
         } else {
           td.textContent = cellVal;
         }
-        td.classList.add('cell-editable');
-        td.addEventListener('dblclick', () => makeCellEditable(td, dateKey, col.id, col.type));
+        if (col.id === 'buildingTransfer') {
+          td.title = 'Money moved from the building account. Change it on the Building page.';
+        } else {
+          td.classList.add('cell-editable');
+          td.addEventListener('dblclick', () => makeCellEditable(td, dateKey, col.id, col.type));
+        }
       }
       tr.appendChild(td);
     });
@@ -2668,7 +2688,10 @@ function setupEventListeners() {
   // Backup Vault Button
   btnBackup.addEventListener('click', async () => {
     try {
-      const res = await window.electronAPI.createBackup(db);
+      // Building records live apart from the ledger; the backup file holds both
+      const building = window.Building && window.Building.backup();
+      const withBuilding = building ? Object.assign({}, db, { building }) : db;
+      const res = await window.electronAPI.createBackup(withBuilding);
       if (res) alert("Backup file successfully written to disk.");
     } catch (err) {
       alert("Error generating backup: " + err.message);
@@ -2681,6 +2704,11 @@ function setupEventListeners() {
       if (result.success) {
         alert('Vault imported successfully! The dashboard will now reload.');
         db = result.data;
+        const building = result.building || db.building;
+        delete db.building;
+        if (building && activeProfile !== 'personal' && window.Building && confirm('This backup also has building and hotel records. Replace the current ones with them?\n\nChoose Cancel to keep your current building and hotel records.')) {
+          await window.Building.restore(building);
+        }
         recalculateLedger();
         renderGrid();
         renderTenants();
@@ -2710,7 +2738,7 @@ function setupEventListeners() {
 
         // Custom columns
         db.settings.columns.forEach(col => {
-          if (col.editable && col.id !== 'offering') {
+          if ((col.editable || col.id === 'buildingTransfer') && col.id !== 'offering') {
             rowObj[col.label] = (w.customCells && w.customCells[col.id]) || '';
           }
         });
@@ -2762,7 +2790,8 @@ function setupEventListeners() {
       const res = await window.electronAPI.exportExcel({
         mainGrid: mainGridData,
         tenants: tenantsData,
-        outgoings: expensesData
+        outgoings: expensesData,
+        extraSheets: window.Building ? window.Building.sheets() : []
       });
 
       if (res) alert("Excel ledger sheets successfully generated and exported.");
@@ -3001,7 +3030,9 @@ function renderGovernance() {
     tdDue.textContent = formatCurrency(baseRent);
     
     const tdPaid = document.createElement('td');
+    const leaseMoved = amountPaid === 0 && window.Building && window.Building.tookOver(mKey);
     const inputPaid = document.createElement('input');
+    inputPaid.disabled = !!leaseMoved;
     inputPaid.type = 'number';
     inputPaid.className = 'cell-editor';
     inputPaid.style.width = '120px';
@@ -3031,7 +3062,12 @@ function renderGovernance() {
     const badge = document.createElement('span');
     badge.classList.add('status-badge');
     
-    if (amountPaid >= baseRent && baseRent > 0) {
+    if (leaseMoved) {
+      tdDue.textContent = '–';
+      tdRemaining.textContent = '–';
+      tdRemaining.style.color = '';
+      badge.textContent = "On Building page";
+    } else if (amountPaid >= baseRent && baseRent > 0) {
       badge.textContent = "Settled";
       badge.classList.add('badge-settled');
     } else if (amountPaid > 0) {

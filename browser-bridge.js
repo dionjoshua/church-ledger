@@ -309,6 +309,9 @@
           const ws = XLSX.utils.json_to_sheet(data.outgoings);
           XLSX.utils.book_append_sheet(wb, ws, "Operating Expenses");
         }
+        (data.extraSheets || []).forEach(sheet => {
+          if (sheet.rows && sheet.rows.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sheet.rows), sheet.name);
+        });
 
         const dateStr = new Date().toISOString().slice(0, 10);
         const fileName = `Church_Ledger_${dateStr}.xlsx`;
@@ -363,9 +366,11 @@
               document.body.removeChild(input);
               return resolve({ success: false, error: 'File is not a valid Church Ledger backup.' });
             }
+            const building = parsed.building;   // kept apart from the ledger
+            delete parsed.building;
             await window.electronAPI.saveData(parsed);
             document.body.removeChild(input);
-            resolve({ success: true, data: parsed });
+            resolve({ success: true, data: parsed, building });
           } catch (err) {
             document.body.removeChild(input);
             resolve({ success: false, error: err.message });

@@ -43,6 +43,8 @@
       "renderer.js",
       "mobile/**/*",
       "browser-bridge.js",
+      "building-core.js",
+      "building.js",
       "xlsx.full.min.js",
       "ui-motion.js",
       "vendor/**/*"
