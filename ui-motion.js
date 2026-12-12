@@ -7,7 +7,7 @@
  *
  *  - Odometer figures: every digit rolls to its value
  *  - Colour flood: a page change floods the screen from where you clicked
- *  - Each page has its own colour; the spine and controls follow it
+ *  - Each page has its own colour; its folder tab, band and controls follow it
  *  - Titles squeeze into place letter by letter (variable-font width axis)
  *  - Theme switch opens as a circle from the button (View Transitions)
  *  - Band artwork pops in and drifts with the cursor; magnetic buttons
@@ -231,34 +231,6 @@
     revealAll();
   }
 
-  // ── Spine: the highlight that slides to the current page ───────────────────
-  var navList = document.querySelector('.nav-list');
-  var pill = document.querySelector('.nav-indicator');
-  var pillReady = false;
-  function movePill(immediate) {
-    if (!navList || !pill) return;
-    var active = navList.querySelector('.nav-item.active');
-    if (!active || active.offsetParent === null) { pill.style.opacity = '0'; return; }
-    var props = { x: active.offsetLeft, y: active.offsetTop, width: active.offsetWidth, height: active.offsetHeight, opacity: 1 };
-    if (gsap) {
-      if (immediate || !pillReady || reduceMotion) gsap.set(pill, props);
-      else gsap.to(pill, Object.assign({ duration: 0.9, ease: 'elastic.out(1, 0.8)', overwrite: true }, props));
-    } else {
-      pill.style.transform = 'translate(' + props.x + 'px,' + props.y + 'px)';
-      pill.style.width = props.width + 'px';
-      pill.style.height = props.height + 'px';
-      pill.style.opacity = '1';
-    }
-    pillReady = true;
-  }
-  if (navList && pill) {
-    root.classList.add('has-indicator');
-    new MutationObserver(function () { movePill(false); })
-      .observe(navList, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style'] });
-    window.addEventListener('resize', function () { movePill(true); });
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { movePill(true); });
-  }
-
   // ── Page change: colour flood from the click, then the app switches view ───
   var curtain = document.querySelector('.curtain');
   var busy = false, bypass = false, viaCurtain = false;
@@ -377,7 +349,6 @@
 
   // ── Start ──────────────────────────────────────────────────────────────────
   setTone(activeView());
-  movePill(true);
   playView(document.querySelector('.view-pane.active'), root.classList.contains('has-intro') ? 1.55 : 0.05);
   setTimeout(revealAll, 4000);   // safety net: never leave content hidden
 })();
