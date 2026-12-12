@@ -41,7 +41,7 @@
     function at(m) {
       var r = record(m, id), paid = r && r.paid ? C.money(r.amount) : 0, off = C.money(r && r.waived), here = m >= first && inChurch(m);
       var due = here ? C.money(Math.max(0, rate - off)) : 0, left = C.money(Math.max(0, due - paid));
-      return { month: m, due: due, paid: paid, left: left, off: off, date: paid ? r.paymentDate : '', state: !here && !paid ? 'none' : left === 0 ? 'ok' : paid > 0 ? 'part' : m > now ? 'soon' : 'owe' };
+      return { month: m, due: due, paid: paid, left: left, off: off, date: paid ? r.paymentDate : '', state: !here && !paid ? 'none' : !rate && !paid ? 'free' : left === 0 ? 'ok' : paid > 0 ? 'part' : m > now ? 'soon' : 'owe' };
     }
     return finish({ src: 'church', id: id, name: (db.settings.tenantNames || {})[id] || id, place: window.Building && window.Building.placeName ? window.Building.placeName(id) : '', first: first, rate: rate, at: at, here: inChurch(month) });
   }
@@ -52,7 +52,7 @@
     function at(m) {
       var due = C.rentDue(s, t, m), paid = C.rentPaid(s, t.id, m), left = C.money(Math.max(0, due - paid)), dates = C.list(s.rents).filter(function (r) { return r.tenancyId === t.id && r.month === m; }).map(function (r) { return r.date; }).sort();
       var here = m >= first && (!t.to || m <= t.to);
-      return { month: m, due: due, paid: paid, left: left, date: dates[dates.length - 1] || '', state: !here && !paid ? 'none' : left === 0 ? 'ok' : paid > 0 ? 'part' : m > now ? 'soon' : 'owe' };
+      return { month: m, due: due, paid: paid, left: left, date: dates[dates.length - 1] || '', state: !here && !paid ? 'none' : !paid && !C.rateAt(t.rates, m) ? 'free' : left === 0 ? 'ok' : paid > 0 ? 'part' : m > now ? 'soon' : 'owe' };
     }
     var u = s.units[t.unitId];
     return finish({ src: 'building', id: t.id, name: t.tenant, place: u ? u.name : '', first: first, rate: C.rateAt(t.rates, month), at: at, here: month >= first && (!t.to || month <= t.to), deposit: C.depositHeld(s, t.id) });
@@ -74,15 +74,15 @@
   // Every tenant who was ever here, for the year strip
   function monthTotals(m, all) {
     var due = 0, paid = 0, n = 0, done = 0;
-    all.forEach(function (p) { var x = p.at(m); if (x.state === 'none') return; n++; due += Math.max(x.due, x.paid); paid += x.paid; if (x.left === 0) done++; });
+    all.forEach(function (p) { var x = p.at(m); if (x.state === 'none' || x.state === 'free') return; n++; due += Math.max(x.due, x.paid); paid += x.paid; if (x.left === 0) done++; });
     return { due: C.money(due), paid: C.money(paid), people: n, done: done };
   }
 
   // ── The page ───────────────────────────────────────────────────────────────
-  var WORD = { ok: 'Paid', part: 'Part paid', owe: 'Not paid', soon: 'Not due yet', none: '' };
-  var BADGE = { ok: 'badge-settled', part: 'badge-partial', owe: 'badge-unpaid', soon: '', none: '' };
+  var WORD = { ok: 'Paid', part: 'Part paid', owe: 'Not paid', soon: 'Not due yet', free: 'No rent', none: '' };
+  var BADGE = { ok: 'badge-settled', part: 'badge-partial', owe: 'badge-unpaid', soon: '', free: '', none: '' };
   function card(p) {
-    var id = 'data-src="' + p.src + '" data-id="' + esc(p.id) + '"', x = p.now, late = p.total > 0, year = month.slice(0, 4), now = thisMonth();
+    var id = 'data-src="' + p.src + '" data-id="' + esc(p.id) + '"', x = p.now, late = p.total > 0, free = !late && x.state === 'free', year = month.slice(0, 4), now = thisMonth();
     var lines = p.owed.slice().reverse(), shown = lines.slice(0, 4), rest = lines.slice(4);
     var list = shown.map(function (o) { return '<li><span>' + esc(monthName(o.month)) + (o.paid > 0 ? '<small>' + cash(o.paid) + ' already paid</small>' : '') + '</span><b>' + cash(o.left) + '</b></li>'; }).join('') +
       (rest.length ? '<li><span>' + rest.length + ' earlier ' + (rest.length === 1 ? 'month' : 'months') + '</span><b>' + cash(sum(rest, function (o) { return o.left; })) + '</b></li>' : '');
@@ -93,18 +93,18 @@
     }
     var pay = x.left > 0 ? month : p.owed.length ? p.owed[0].month : month > now ? month : C.addMonths(now, 1);
     return '<article class="rent-card ' + (late ? 'is-late' : 'is-clear') + '" data-key="' + esc(p.src + p.id) + '">' +
-      '<header><span class="rent-face" aria-hidden="true">' + esc(p.name.trim().charAt(0).toUpperCase() || '?') + '</span><div><h3>' + esc(p.name) + '</h3><small>' + (p.place ? esc(p.place) + ', ' : '') + cash(p.rate) + ' a month</small></div>' +
+      '<header><span class="rent-face" aria-hidden="true">' + esc(p.name.trim().charAt(0).toUpperCase() || '?') + '</span><div><h3>' + esc(p.name) + '</h3><small>' + (p.place ? esc(p.place) + ', ' : '') + (p.rate ? cash(p.rate) + ' a month' : 'stays for free') + '</small></div>' +
       (x.state !== 'none' ? '<span class="status-badge ' + BADGE[x.state] + '">' + esc(monthName(month, 'short').slice(0, 3)) + ': ' + WORD[x.state] + '</span>' : '') + '</header>' +
-      '<div class="rent-sum"><span>' + (late ? 'Has to pay' : 'Nothing to pay') + '</span><strong>' + (late ? cash(p.total) : 'All paid') + '</strong></div>' +
-      (late ? '<ul class="rent-lines">' + list + '</ul>' : '<p class="rent-ok">' + (x.paid > 0 ? cash(x.paid) + ' paid for ' + esc(monthName(month)) + (x.date ? ', on ' + esc(dayName(x.date)) : '') : 'Up to date until ' + esc(monthName(now))) + '</p>') +
+      '<div class="rent-sum"><span>' + (late ? 'Has to pay' : 'Nothing to pay') + '</span><strong>' + (late ? cash(p.total) : free ? 'No rent' : 'All paid') + '</strong></div>' +
+      (late ? '<ul class="rent-lines">' + list + '</ul>' : free ? '' : '<p class="rent-ok">' + (x.paid > 0 ? cash(x.paid) + ' paid for ' + esc(monthName(month)) + (x.date ? ', on ' + esc(dayName(x.date)) : '') : 'Up to date until ' + esc(monthName(now))) + '</p>') +
       (p.deposit > 0 ? '<p class="rent-ok">' + cash(p.deposit) + ' deposit held</p>' : '') +
       '<div class="rent-dots" role="group" aria-label="' + esc(p.name + ', ' + year) + '">' + dots + '</div>' +
-      '<div class="rent-acts">' + btn('pay', late ? 'Record payment' : 'Pay ahead', id + ' data-month="' + pay + '"', late ? 'btn-primary' : '') + btn('open', 'History', id) + (late ? btn('remind', 'Send reminder', id) : '') + '</div></article>';
+      '<div class="rent-acts">' + (free ? '' : btn('pay', late ? 'Record payment' : 'Pay ahead', id + ' data-month="' + pay + '"', late ? 'btn-primary' : '')) + btn('open', 'History', id) + (late ? btn('remind', 'Send reminder', id) : '') + '</div></article>';
   }
   function render() {
     if (currentView !== 'rents' || !db) return;
     var list = people(), now = thisMonth(), year = +month.slice(0, 4);
-    var shareBtn = document.getElementById('rents-share'), late = list.filter(function (p) { return p.total > 0; }), clear = list.filter(function (p) { return p.total <= 0; });
+    var shareBtn = document.getElementById('rents-share'), late = list.filter(function (p) { return p.total > 0; }), free = list.filter(function (p) { return p.total <= 0 && p.now.state === 'free'; }), clear = list.filter(function (p) { return p.total <= 0 && p.now.state !== 'free'; });
     shareBtn.style.display = late.length ? '' : 'none';
     var everyone = Object.keys((db.settings && db.settings.tenantRates) || {}).map(churchPerson), s = window.Building && window.Building.records && window.Building.records();
     if (s) everyone = everyone.concat(C.list(s.tenancies).map(function (t) { return buildingPerson(s, t); }));
@@ -123,6 +123,7 @@
       '<div class="tile bld-figs">' + fig('Rent for ' + monthName(month, 'short'), cash(t.due)) + fig('Received', cash(t.paid), t.paid > 0 ? 'is-pos' : '') + fig('Left for ' + monthName(month, 'short'), cash(left), left > 0 && month <= now ? 'is-neg' : '') + fig('Owed in total', cash(owedAll), owedAll > 0 ? 'is-neg' : '', 'Every unpaid month up to ' + monthName(now, 'short')) + '</div>';
     if (late.length) html += group('Has to pay', late.length, late);
     if (clear.length) html += group('All paid', clear.length, clear);
+    if (free.length) html += group('Stays for free', free.length, free);
     html += '<div class="rent-foot"><p>A month counts as owed from the first month a tenant paid rent.</p>' + btn('rooms', 'Change rooms or rent amounts') + '</div>';
     paint(rootEl, html);
   }
@@ -199,10 +200,10 @@
     for (var m = now; m >= p.first; m = C.addMonths(m, -1)) {
       var a = p.at(m);
       if (a.state === 'none') continue;
-      rows += '<div class="bld-line"><span>' + esc(monthName(m)) + '<small>' + (a.paid > 0 ? esc(cash(a.paid) + (a.date ? ' on ' + dayName(a.date) : '')) + (a.off ? ', let off ' + cash(a.off) : '') : a.off ? 'Let off ' + cash(a.off) : 'Nothing recorded') + '</small></span><span class="status-badge ' + BADGE[a.state] + '">' + (a.left > 0 ? cash(a.left) + ' left' : 'Paid') + '</span>' + btn('pay', 'Change', 'data-src="church" data-id="' + esc(id) + '" data-month="' + m + '"') + '</div>';
+      rows += '<div class="bld-line"><span>' + esc(monthName(m)) + '<small>' + (a.paid > 0 ? esc(cash(a.paid) + (a.date ? ' on ' + dayName(a.date) : '')) + (a.off ? ', let off ' + cash(a.off) : '') : a.off ? 'Let off ' + cash(a.off) : a.state === 'free' ? 'Nothing to pay' : 'Nothing recorded') + '</small></span><span class="status-badge ' + BADGE[a.state] + '">' + (a.left > 0 ? cash(a.left) + ' left' : a.state === 'free' ? 'No rent' : 'Paid') + '</span>' + btn('pay', 'Change', 'data-src="church" data-id="' + esc(id) + '" data-month="' + m + '"') + '</div>';
     }
     var paid = 0; Object.keys(db.months || {}).forEach(function (x) { paid += p.at(x).paid; });
-    open(p.name, '<div class="payments-summary"><div class="sum-item"><label>Rent a month</label><span class="val">' + cash(p.rate) + '</span></div><div class="sum-item"><label>Paid so far</label><span class="val settled">' + cash(paid) + '</span></div><div class="sum-item"><label>Has to pay</label><span class="val ' + (p.total > 0 ? 'remaining' : 'settled') + '">' + cash(p.total) + '</span></div></div>' +
+    open(p.name, '<div class="payments-summary"><div class="sum-item"><label>Rent a month</label><span class="val">' + (p.rate ? cash(p.rate) : 'No rent') + '</span></div><div class="sum-item"><label>Paid so far</label><span class="val settled">' + cash(paid) + '</span></div><div class="sum-item"><label>Has to pay</label><span class="val ' + (p.total > 0 ? 'remaining' : 'settled') + '">' + cash(p.total) + '</span></div></div>' +
       '<div class="bld-acts bld-acts-row">' + (p.total > 0 ? btn('pay', 'Record payment', 'data-src="church" data-id="' + esc(id) + '" data-month="' + p.owed[0].month + '"', 'btn-primary') + btn('remind', 'Send reminder', 'data-src="church" data-id="' + esc(id) + '"') : '') + btn('rename', 'Edit name', 'data-id="' + esc(id) + '"') + '</div><h4 class="bld-sub">Month by month</h4><div class="bld-lines">' + rows + '</div>');
     back = function () { history(id); };
   }

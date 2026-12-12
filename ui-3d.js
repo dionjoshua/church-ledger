@@ -235,10 +235,17 @@
     return (f._plan = {
       rooms: cells.filter(function (c) { return c.room.state; }), areas: cells.filter(function (c) { return !c.room.state && !deck[c.room.id]; }), decks: cells.filter(function (c) { return deck[c.room.id]; }),
       slabs: slabs, outer: outer.map(function (e) { return wall(e, 0.03, 0.07, 0); }), top: outer.map(function (e) { return wall(e, 0.1, 0.14, -0.06); }),
-      big: rects.length ? real(K.mainRect({ x: -4, y: -4, w: 44, h: 32, shape: rects })) : { x: 0, z: 0, w: 1, d: 1 },
+      big: rects.length ? real(K.mainRect(Object.assign({}, K.around(rects), { shape: rects }))) : { x: 0, z: 0, w: 1, d: 1 },
       plain: slabs.length === 1 && rects[0].w === 36 && rects[0].h === 24,
       x0: Math.min.apply(null, slabs.map(function (r) { return r.x - r.w / 2; })), x1: Math.max.apply(null, slabs.map(function (r) { return r.x + r.w / 2; })), z0: Math.min.apply(null, slabs.map(function (r) { return r.z - r.d / 2; })), z1: Math.max.apply(null, slabs.map(function (r) { return r.z + r.d / 2; }))
     });
+  }
+  // The whole plot: how far the building reaches on any floor, and where the road goes
+  function site(v) {
+    if (v._site) return v._site;
+    var x0 = -HALF_W, x1 = HALF_W, z0 = -HALF_D, z1 = HALF_D;
+    v.floors.forEach(function (f) { var p = plan(f); p.slabs.concat(p.decks.reduce(function (a, c) { return a.concat(c.tiles); }, [])).forEach(function (r) { x0 = Math.min(x0, r.x - r.w / 2); x1 = Math.max(x1, r.x + r.w / 2); z0 = Math.min(z0, r.z - r.d / 2); z1 = Math.max(z1, r.z + r.d / 2); }); });
+    return (v._site = { x: (x0 + x1) / 2, w: (x1 - x0) / 2 + 0.6, z: (z0 + z1) / 2, d: (z1 - z0) / 2 + 0.56, front: z1 - HALF_D });
   }
   var tint = {};
   function colour(hex) { return tint[hex] || (tint[hex] = rgb(hex)); }
@@ -323,24 +330,26 @@
   }
   // The road in front: two cars, street lamps and people walking by
   function street(t) {
-    var i, k, L = 2.9;
-    block(0, -0.05, 0.02, 2.4, 0.05, 1.76, C.rust);       // pavement around the building
+    var i, k, g = site(rooms()), W = g.w, L = W + 0.5, n = Math.floor((L - 0.3) / 0.62);
+    push(); move(g.x, 0, g.front);
+    block(0, -0.05, g.z - g.front + 0.02, W, 0.05, g.d, C.rust);       // pavement around the building
     block(0, -0.07, 2.32, L, 0.04, 0.54, ROAD, MATTE, 0.03); block(0, -0.05, 2.98, L, 0.05, 0.12, C.rust);
-    for (i = -4; i <= 4; i++) if (i) block(i * 0.62, -0.028, 2.32, 0.15, 0.004, 0.022, C.sun, MATTE, 0.003);
+    for (i = -n; i <= n; i++) if (i) block(i * 0.62, -0.028, 2.32, 0.15, 0.004, 0.022, C.sun, MATTE, 0.003);
     for (i = -2; i <= 2; i++) block(0, -0.028, 2.32 + i * 0.2, 0.2, 0.004, 0.05, C.white, MATTE, 0.003);       // crossing
     for (i = 0; i < 2; i++) {
-      var way = i ? -1 : 1; k = (t * (0.085 + i * 0.02) + i * 0.45) % 1;
+      var way = i ? -1 : 1; k = (t * (0.085 + i * 0.02) * 2.9 / L + i * 0.45) % 1;
       push(); move((k * 2 - 1) * (L - 0.1) * way, -0.02, 2.32 + way * 0.26); size(Math.max(0.001, Math.min(1, smooth(k * 9), smooth((1 - k) * 9)))); if (i) ry(PI);
       block(0, 0.12, 0, 0.25, 0.065, 0.125, i ? C.lime : C.cobalt, GLOSS, 0.05); block(-0.03, 0.22, 0, 0.14, 0.055, 0.105, C.white, GLOSS, 0.045); block(0.245, 0.12, 0, 0.012, 0.025, 0.09, C.sun, GLOW, 0.01);
       for (k = 0; k < 4; k++) { push(); move(k & 1 ? 0.14 : -0.14, 0.055, k & 2 ? 0.115 : -0.115); rx(PI / 2); size(0.055, 0.14, 0.055); draw(shape.coin, C.ink); pop(); }
       pop();
     }
     for (i = -1; i <= 1; i += 2) {
-      push(); move(i * 1.3, 0, 1.68); block(0, 0.35, 0, 0.018, 0.35, 0.018, C.brown); move(0, 0.74, 0); size(0.07); draw(shape.ball, C.sun, GLOW); pop();
-      plant(i * 2.24, 1.6, 0.9);
-      k = ((t * 0.05 * (i < 0 ? 1 : 0.8) + (i + 1) * 0.2) % 1 * 2 - 1) * 2.2 * i;
+      push(); move(i * (W - 1.1), 0, 1.68); block(0, 0.35, 0, 0.018, 0.35, 0.018, C.brown); move(0, 0.74, 0); size(0.07); draw(shape.ball, C.sun, GLOW); pop();
+      plant(i * (W - 0.16), 1.6, 0.9);
+      k = ((t * 0.12 / W * (i < 0 ? 1 : 0.8) + (i + 1) * 0.2) % 1 * 2 - 1) * (W - 0.2) * i;
       person(k, 2.98 - (i > 0 ? 1.28 : 0), i < 0 ? C.sun : C.lime, t * 1.6 + i, 1);
     }
+    pop();
   }
   // Everybody in a room walks about in front of the beds; each has their own spot
   function drawFolk(s, c, t, x, e, lift) {
@@ -454,9 +463,10 @@
     var v = rooms(), r = s.rect, at = v.on ? +v.floor : 0, e = 1 - Math.exp(-5 * s.dt), phone = s.w < 560, px = 4.49 / Math.max(1, s.h);
     var look = s.look || (s.look = { yaw: -0.5 }), room = v.room && s.cells && s.cells.filter(function (c) { return c.room.id === v.room; })[0];
     var b = v.on && r && r.w > 40 ? r : { x: s.w * (phone ? 0.52 : 0.6), y: s.h * 0.1, w: s.w * (phone ? 0.46 : 0.36), h: s.h * 0.8 };
-    var open = at && plan(v.floors[at - 1]), over = open ? Math.max(1, (open.x1 - open.x0) / 3.6, (open.z1 - open.z0) / 2.6) : 1;       // a floor that was built outwards needs a wider view
-    var want = at ? { x: room ? room.x * 0.7 : 0, y: (at - 1) * TALL + 0.15, z: room ? room.z * 0.5 : 0, tilt: 0.86, fit: Math.min(b.w / 4.4, b.h / 4) * px * (room ? 1.3 : 1) / over }
-      : { x: 0, y: 1.2, z: 0.35, tilt: 0.38, fit: Math.min(b.w / 5, b.h / 4.7) * px };
+    var g = site(v), open = at && plan(v.floors[at - 1]), over = open ? Math.max(1, (open.x1 - open.x0) / 3.6, (open.z1 - open.z0) / 2.6) : Math.max(1, Math.hypot(g.w, g.d) / 2.98);       // a larger building needs a wider view
+    var mx = open ? (open.x0 + open.x1) / 2 : 0, mz = open ? (open.z0 + open.z1) / 2 : 0;
+    var want = at ? { x: room ? mx + (room.x - mx) * 0.7 : mx, y: (at - 1) * TALL + 0.15, z: room ? mz + (room.z - mz) * 0.5 : mz, tilt: 0.86, fit: Math.min(b.w / 4.4, b.h / 4) * px * (room ? 1.3 : 1) / over }
+      : { x: g.x, y: 1.2, z: g.z + 0.35, tilt: 0.38, fit: Math.min(b.w / 5, b.h / 4.7) * px / over };
     if (v.planning) want.fit = 0;                         // makes way for the drawing board
     want.cx = (b.x + b.w / 2) / s.w * 2 - 1; want.cy = 1 - (b.y + b.h / 2) / s.h * 2;
     Object.keys(want).forEach(function (k) { look[k] = look[k] === undefined || s.born < 0 ? want[k] : look[k] + (want[k] - look[k]) * e; });
@@ -910,7 +920,7 @@
     else if (!(under && under.closest('.bx-card'))) {
       var q = +v.floor && ray(explore, x, y), k = q && ((v.floor - 1) * TALL + 0.13 - q.o[1]) / q.d[1];
       if (q && k > 0) {
-        carry.p = [clamp(q.o[0] + q.d[0] * k, -HALF_W - 0.5, HALF_W + 0.5), clamp(q.o[2] + q.d[2] * k, -HALF_D - 0.5, HALF_D + 0.6)];
+        var g = site(v); carry.p = [clamp(q.o[0] + q.d[0] * k, g.x - g.w, g.x + g.w), clamp(q.o[2] + q.d[2] * k, g.z - g.d, g.z + g.d)];
         (explore.cells || []).forEach(function (c) { if (c.tiles.some(function (r) { return Math.abs(carry.p[0] - r.x) < r.w / 2 && Math.abs(carry.p[1] - r.z) < r.d / 2; })) carry.over = c.room.id; });
       }
     }

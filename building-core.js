@@ -112,11 +112,11 @@
   }
 
   // ── Floor plans ────────────────────────────────────────────────────────────
-  // A floor is drawn on squares: 36 by 24 of them to begin with, the road along the
-  // bottom edge, and 4 spare squares on every side to build outwards. A place (room,
+  // A floor is drawn on squares: 36 by 24 of them to begin with, on a plot of 96 by 96.
+  // The road runs in front of whatever is built (ROAD squares away from it). A place (room,
   // kitchen, balcony...) is a box of whole squares. If it is not a plain rectangle it
   // also has a shape: the rectangles it is made of. Places never overlap.
-  var PLAN = { w: 36, h: 24, min: 2, x0: -4, y0: -4, x1: 40, y1: 28 };
+  var PLAN = { w: 36, h: 24, min: 2, x0: -30, y0: -36, x1: 66, y1: 60 };
   var WHOLE = [{ x: 0, y: 0, w: 36, h: 24 }];
   var GW = PLAN.x1 - PLAN.x0 + 2, GH = PLAN.y1 - PLAN.y0 + 2;          // squares, with an empty border around them
   function at(x, y) { return (y - PLAN.y0 + 1) * GW + x - PLAN.x0 + 1; }
@@ -239,6 +239,18 @@
   function findSpot(boxes, shape) {
     var sizes = [[12, 10], [10, 10], [9, 8], [8, 8], [6, 6], [4, 4]], floor = squares(shape || WHOLE), used = new Uint8Array(floor.length), out = null;
     Object.keys(boxes).forEach(function (id) { if (boxes[id]) squares(parts(boxes[id]), used); });
+    function beside() {                                     // next to the building, as near its middle as possible, never on the road side
+      var taken = used.slice(); floor.forEach(function (v, i) { if (v) taken[i] = 1; });
+      var b = around(rectsOf(taken));
+      return !!b && sizes.some(function (s) {
+        var near = 1e9;
+        for (var y = Math.max(PLAN.y0, b.y - s[1]); y + s[1] <= b.y + b.h; y++) for (var x = Math.max(PLAN.x0, b.x - s[0]); x <= b.x + b.w && x + s[0] <= PLAN.x1; x++) {
+          var far = Math.hypot(x + s[0] / 2 - b.x - b.w / 2, y + s[1] / 2 - b.y - b.h / 2);
+          if (far < near && squares([rect(x, y, s[0], s[1])]).every(function (v, i) { return !v || !used[i]; })) { near = far; out = { box: rect(x, y, s[0], s[1]) }; }
+        }
+        return near < 1e9;
+      });
+    }
     function look(on) {
       return sizes.some(function (s) {
         for (var y = PLAN.y1 - s[1]; y >= PLAN.y0; y--) for (var x = PLAN.x0; x + s[0] <= PLAN.x1; x++) {
@@ -252,7 +264,7 @@
     if (look(true)) return out;
     var big = Object.keys(boxes).filter(function (id) { return boxes[id] && !boxes[id].shape && Math.max(boxes[id].w, boxes[id].h) >= 8; })
       .sort(function (p, q) { return boxes[q].w * boxes[q].h - boxes[p].w * boxes[p].h || (p < q ? -1 : 1); })[0];
-    if (!big) return look(false) ? out : null;
+    if (!big) return beside() || look(false) ? out : null;
     var o = boxes[big], side = o.w >= o.h, half = Math.floor((side ? o.w : o.h) / 2);
     return { cut: big, left: side ? rect(o.x, o.y, o.w - half, o.h) : rect(o.x, o.y, o.w, o.h - half), box: side ? rect(o.x + o.w - half, o.y, half, o.h) : rect(o.x, o.y + o.h - half, o.w, half) };
   }
@@ -320,6 +332,13 @@
     return out.length ? out : null;
   }
 
+  // The floor as one place, for its corner handles (null: it is in several pieces)
+  function floorBox(shape) { return piece(squares(shape || WHOLE), true); }
+  function resizeFloor(shape, box) {
+    var o = resizeBox({ f: floorBox(shape) }, 'f', box);
+    return o && o.f ? parts(o.f).map(function (r) { return rect(r.x, r.y, r.w, r.h); }) : null;
+  }
+
   // ── Landlord ───────────────────────────────────────────────────────────────
   function landlordPaid(s, m) {
     return sum(list(s.entries).filter(function (e) { return e.category === 'landlord' && e.month === m; }), function (e) { return money(e.amount); });
@@ -363,7 +382,7 @@
     rentDue: rentDue, rentPaid: rentPaid, rentMonths: rentMonths, rentOwed: rentOwed, depositHeld: depositHeld, depositsHeld: depositsHeld,
     nights: nights, bookingTotal: bookingTotal, bookingPaid: bookingPaid, bookingOwed: bookingOwed, freeFrom: freeFrom, clashes: clashes, stage: stage,
     same: function (a, b) { return stable(a) === stable(b); },
-    PLAN: PLAN, isFree: isFree, onPlan: onPlan, findSpot: findSpot, planFloor: planFloor, moveBox: moveBox, resizeBox: resizeBox, putBox: putBox, shapeBox: shapeBox, shapeFloor: shapeFloor,
+    PLAN: PLAN, isFree: isFree, onPlan: onPlan, findSpot: findSpot, planFloor: planFloor, moveBox: moveBox, resizeBox: resizeBox, putBox: putBox, shapeBox: shapeBox, shapeFloor: shapeFloor, floorBox: floorBox, resizeFloor: resizeFloor, around: around,
     parts: parts, squares: squares, rectsOf: rectsOf, mainRect: mainRect, edges: edges, ground: ground, floorRects: floorRects, placeOf: placeOf, square: at,
     landlordMonth: landlordMonth, landlordOwed: landlordOwed, movements: movements, balance: balance, statement: statement
   };
