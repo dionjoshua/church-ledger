@@ -353,6 +353,7 @@
   var labelQueued = false;
   function labelTables() {
     labelQueued = false;
+    checkLedgerWidth();
     var tables = document.querySelectorAll('.viewport-inner table');
     for (var t = 0; t < tables.length; t++) {
       var table = tables[t];
@@ -369,6 +370,15 @@
       }
     }
   }
+  // Many custom columns can still be wider than the screen; only then does the
+  // ledger get its own sideways scrollbar.
+  function checkLedgerWidth() {
+    var box = document.querySelector('.grid-table-container');
+    var table = box && box.querySelector('.excel-grid');
+    if (!table || !box.clientWidth) return;
+    box.classList.toggle('is-wide', table.offsetWidth > box.clientWidth + 2);
+  }
+  window.addEventListener('resize', checkLedgerWidth);
   function queueLabels() {
     if (labelQueued) return;
     labelQueued = true;

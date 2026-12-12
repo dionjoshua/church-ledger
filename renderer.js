@@ -734,6 +734,7 @@ function recalculateLedger(skipSave = false) {
 
   // Update UI Elements
   updateTelemetryUI();
+  refreshLedgerFigures();
 }
 
 
@@ -897,7 +898,7 @@ function drawChart(weeksData = db.weeks) {
     
     // Inflow
     const offering = parseFloat(w.offering) || 0;
-    const rent = parseFloat(w.calculatedRental) || 0;
+    const rent = w.rentalOverride !== undefined ? (parseFloat(w.rentalOverride) || 0) : (parseFloat(w.calculatedRental) || 0);
     let customInflow = 0;
     db.settings.columns.forEach(col => {
       if (col.type === 'inflow' && w.customCells && w.customCells[col.id]) {
@@ -1077,6 +1078,91 @@ function hideChartTooltip() {
 
 // --- 4. VIEW 2: MASTER SPREADSHEET GRID WITH MONTHLY BRACKETS ---
 
+// Does a Sunday match the search box? Looks at its date (2026-03-01 or
+// "March"), amounts, expense descriptions, fund / tithe names, cheques and
+// custom columns.
+function weekMatchesSearch(w, dateKey, query) {
+  const monthName = new Date(dateKey + 'T00:00:00').toLocaleString('en-US', { month: 'long', year: 'numeric' });
+  const parts = [dateKey, w.label, monthName];
+  const addAmount = val => {
+    const num = parseFloat(val);
+    if (num) parts.push(String(num), formatAmount(num));
+  };
+
+  addAmount(w.offering);
+  (w.outgoings || []).forEach(o => { parts.push(o.description); addAmount(o.amount); });
+
+  const breakdown = w.collectionsBreakdown || {};
+  (breakdown.designatedFunds || []).forEach(f => { parts.push(f.description, f.category); addAmount(f.amount); });
+  (breakdown.cheques || []).forEach(c => { parts.push(c.chequeNo, c.bank); addAmount(c.amount); });
+
+  db.settings.columns.forEach(col => {
+    const cell = w.customCells && w.customCells[col.id];
+    if (col.type === 'text') parts.push(cell);
+    else if (col.type === 'inflow' || col.type === 'outflow') addAmount(cell);
+  });
+
+  return parts.some(p => p && String(p).toLowerCase().includes(query));
+}
+
+// Update the calculated figures already on screen, without rebuilding the
+// table (a rebuild would close the keyboard and lose the cursor mid-edit).
+function refreshLedgerFigures() {
+  if (!gridBody) return;
+  const setFigure = (el, text) => { if (el && el.textContent !== text) el.textContent = text; };
+
+  gridBody.querySelectorAll('tr[data-date-key]').forEach(tr => {
+    const w = db.weeks[tr.getAttribute('data-date-key')];
+    if (!w) return;
+
+    let expenses = 0;
+    (w.outgoings || []).forEach(e => expenses += parseFloat(e.amount) || 0);
+    const rent = w.rentalOverride !== undefined ? (parseFloat(w.rentalOverride) || 0) : (parseFloat(w.calculatedRental) || 0);
+
+    const offeringTd = tr.querySelector('td[data-col-id="offering"]');
+    if (offeringTd && !offeringTd.querySelector('.cell-editor')) setFigure(offeringTd, formatAmount(parseFloat(w.offering) || 0));
+    const rentTd = tr.querySelector('td[data-col-id="rentalRevenue"]');
+    if (rentTd && !rentTd.querySelector('.cell-editor')) {
+      setFigure(rentTd, formatAmount(rent));
+      rentTd.style.color = rent > 0 ? 'var(--apple-green-text)' : 'var(--apple-secondary)';
+      rentTd.style.fontWeight = rent > 0 ? '700' : 'normal';
+    }
+
+    const expTd = tr.querySelector('.col-expenses');
+    if (expTd) {
+      setFigure(expTd, formatAmount(expenses));
+      expTd.style.color = expenses > 0 ? 'var(--apple-red-solid)' : 'var(--apple-secondary)';
+    }
+    const signed = (el, val) => {
+      if (!el) return;
+      setFigure(el, formatAmount(val));
+      el.classList.toggle('delta-positive', val > 0);
+      el.classList.toggle('delta-negative', val < 0);
+    };
+    signed(tr.querySelector('.col-delta'), w.calculatedDelta);
+    signed(tr.querySelector('.col-monthly-balance'), w.calculatedMonthlyBalance);
+    setFigure(tr.querySelector('.col-balance'), formatAmount(w.calculatedBalance));
+
+    // The open detail under this row
+    const detail = tr.nextElementSibling;
+    if (!detail || !detail.classList.contains('sub-ledger-row')) return;
+    let customOutflow = 0;
+    db.settings.columns.forEach(col => {
+      if (col.type === 'outflow' && w.customCells) customOutflow += parseFloat(w.customCells[col.id]) || 0;
+    });
+    setFigure(detail.querySelector('.footer-offering-val'), formatCurrency(parseFloat(w.offering) || 0));
+    setFigure(detail.querySelector('.footer-rent-val'), formatCurrency(rent));
+    setFigure(detail.querySelector('.footer-expenses-val'), formatCurrency(expenses + customOutflow));
+    setFigure(detail.querySelector('.footer-balance-val'), formatCurrency(w.calculatedBalance));
+    const deltaEl = detail.querySelector('.footer-delta-val');
+    if (deltaEl) {
+      setFigure(deltaEl, formatCurrency(w.calculatedDelta));
+      deltaEl.classList.toggle('delta-positive', w.calculatedDelta >= 0);
+      deltaEl.classList.toggle('delta-negative', w.calculatedDelta < 0);
+    }
+  });
+}
+
 function renderGrid() {
   // A. Build Dynamic headers from settings.columns
   gridHeaderRow.innerHTML = '';
@@ -1133,18 +1219,7 @@ function renderGrid() {
   sortedDates.forEach(dateKey => {
     const w = db.weeks[dateKey];
     
-    // Filter / Search logic
-    if (query) {
-      const matchDate = dateKey.toLowerCase().includes(query);
-      const matchOffering = String(w.offering).includes(query);
-      let matchOutgoingDesc = false;
-      if (w.outgoings) {
-        w.outgoings.forEach(o => {
-          if (o.description.toLowerCase().includes(query)) matchOutgoingDesc = true;
-        });
-      }
-      if (!matchDate && !matchOffering && !matchOutgoingDesc) return;
-    }
+    if (query && !weekMatchesSearch(w, dateKey, query)) return;
 
     // Determine Month title bracket
     const dateObj = new Date(dateKey + 'T00:00:00');
@@ -1368,7 +1443,7 @@ function renderGrid() {
       if (col.type === 'date') {
         td.textContent = w.label || dateKey;
         td.style.fontWeight = '600';
-      } else if (col.type === 'number') {
+      } else if (col.type === 'number' && col.id !== 'rentalRevenue') {
         const val = parseFloat(w.offering) || 0;
         td.textContent = formatAmount(val);
         td.classList.add('cell-editable');
@@ -1421,6 +1496,7 @@ function renderGrid() {
 
     // Expenses cell (calculated total of itemized outgoings)
     const expTd = document.createElement('td');
+    expTd.className = 'col-expenses';
     let weekExpSum = 0;
     if (w.outgoings) w.outgoings.forEach(e => weekExpSum += parseFloat(e.amount) || 0);
     expTd.textContent = formatAmount(weekExpSum);
@@ -1492,6 +1568,16 @@ function renderGrid() {
     }
   });
 
+  if (query && !fragment.childNodes.length) {
+    const emptyTr = document.createElement('tr');
+    const emptyTd = document.createElement('td');
+    emptyTd.colSpan = db.settings.columns.length + 6;
+    emptyTd.style.cssText = 'text-align:center;padding:48px 16px;color:var(--apple-secondary);font-family:var(--font);white-space:normal;';
+    emptyTd.textContent = `No entries match "${gridSearch.value.trim()}".`;
+    emptyTr.appendChild(emptyTd);
+    fragment.appendChild(emptyTr);
+  }
+
   // Attach all DOM nodes simultaneously for extreme performance
   gridBody.appendChild(fragment);
 
@@ -1532,6 +1618,7 @@ function toggleRowExpanded(dateKey) {
 
 // Double click to rename column headers
 function makeHeaderEditable(th, colId) {
+  if (th.querySelector('.cell-editor')) return;
   const currentLabel = th.textContent;
   const input = document.createElement('input');
   input.type = 'text';
@@ -1543,7 +1630,15 @@ function makeHeaderEditable(th, colId) {
   input.focus();
   input.select();
 
+  let finished = false;
+  const cancelHeader = () => {
+    if (finished) return;
+    finished = true;
+    renderGrid();
+  };
   const saveHeader = () => {
+    if (finished) return;
+    finished = true;
     const val = input.value.trim();
     if (val && val !== currentLabel) {
       const colIndex = db.settings.columns.findIndex(c => c.id === colId);
@@ -1557,13 +1652,14 @@ function makeHeaderEditable(th, colId) {
 
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') saveHeader();
-    if (e.key === 'Escape') renderGrid();
+    if (e.key === 'Escape') cancelHeader();
   });
   input.addEventListener('blur', saveHeader);
 }
 
 // Double click to edit cell inline
 function makeCellEditable(td, dateKey, colId, type) {
+  if (td.querySelector('.cell-editor')) return;
   const w = db.weeks[dateKey];
   let initialValue = '';
   
@@ -1594,7 +1690,15 @@ function makeCellEditable(td, dateKey, colId, type) {
   input.focus();
   input.select();
 
+  let finished = false;
+  const cancelCell = () => {
+    if (finished) return;
+    finished = true;
+    renderGrid();
+  };
   const saveCell = () => {
+    if (finished) return;
+    finished = true;
     const inputVal = input.value.trim();
     
     if (type === 'offering') {
@@ -1619,12 +1723,26 @@ function makeCellEditable(td, dateKey, colId, type) {
 
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') saveCell();
-    if (e.key === 'Escape') renderGrid();
+    if (e.key === 'Escape') cancelCell();
   });
   input.addEventListener('blur', saveCell);
 }
 
 // --- 5. SUB-LEDGER DRAWER FACTORY ---
+
+// Attach a receipt. The Windows app copies the file and stores its path; in a
+// browser the file itself is stored with the ledger, so it has to be small.
+const MAX_BROWSER_RECEIPT_BYTES = 1024 * 1024;
+async function storeReceipt(file) {
+  if (file.path) return window.electronAPI.copyReceipt(file.path);
+  if (file.size > MAX_BROWSER_RECEIPT_BYTES) {
+    throw new Error('this file is larger than 1 MB. Please attach a smaller photo or PDF.');
+  }
+  return window.electronAPI.copyReceipt(file);
+}
+function receiptLabel(receipt) {
+  return receipt.startsWith('data:') ? 'View receipt' : receipt.split(/[\\/]/).pop();
+}
 
 function buildSubLedgerContainer(dateKey) {
   const w = db.weeks[dateKey];
@@ -2147,7 +2265,7 @@ function buildSubLedgerContainer(dateKey) {
       if (exp.receipt) {
         const fileLink = document.createElement('a');
         fileLink.className = 'receipt-link';
-        fileLink.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg> ${exp.receipt.split('/').pop()}`;
+        fileLink.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg> ${escHtml(receiptLabel(exp.receipt))}`;
         fileLink.addEventListener('click', (e) => { e.preventDefault(); window.electronAPI.openFile(exp.receipt); });
         const detachBtn = document.createElement('button');
         detachBtn.className = 'btn-clear-file'; detachBtn.innerHTML = '&times;'; detachBtn.title = 'Detach receipt'; detachBtn.style.marginLeft = '8px';
@@ -2172,11 +2290,11 @@ function buildSubLedgerContainer(dateKey) {
         dropMicro.addEventListener('drop', async (e) => {
           e.preventDefault();
           const file = e.dataTransfer.files[0];
-          if (file) { try { const lp = await window.electronAPI.copyReceipt(file.path); exp.receipt = lp; recalculateLedger(); const oldTd = dropMicro.closest('td'); const newTd = buildReceiptCell(exp, expTr); oldTd.replaceWith(newTd); } catch (err) { alert('Failed to copy receipt: ' + err.message); } }
+          if (file) { try { const lp = await storeReceipt(file); exp.receipt = lp; recalculateLedger(); const oldTd = dropMicro.closest('td'); const newTd = buildReceiptCell(exp, expTr); oldTd.replaceWith(newTd); } catch (err) { alert('Could not attach the receipt: ' + err.message); } }
         });
         dropMicro.addEventListener('click', () => {
           const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png, image/jpeg, application/pdf';
-          inp.onchange = async () => { const file = inp.files[0]; if (file) { try { const lp = await window.electronAPI.copyReceipt(file.path); exp.receipt = lp; recalculateLedger(); const oldTd = dropMicro.closest('td'); const newTd = buildReceiptCell(exp, expTr); oldTd.replaceWith(newTd); } catch (err) { alert('Failed to copy receipt: ' + err.message); } } };
+          inp.onchange = async () => { const file = inp.files[0]; if (file) { try { const lp = await storeReceipt(file); exp.receipt = lp; recalculateLedger(); const oldTd = dropMicro.closest('td'); const newTd = buildReceiptCell(exp, expTr); oldTd.replaceWith(newTd); } catch (err) { alert('Could not attach the receipt: ' + err.message); } } };
           inp.click();
         });
         tdReceipt.appendChild(dropMicro);
@@ -2264,7 +2382,7 @@ function buildSubLedgerContainer(dateKey) {
   footer.className = 'sub-ledger-footer';
 
   const offeringVal = parseFloat(w.offering) || 0;
-  const rentVal = parseFloat(w.calculatedRental) || 0;
+  const rentVal = w.rentalOverride !== undefined ? (parseFloat(w.rentalOverride) || 0) : (parseFloat(w.calculatedRental) || 0);
   
   let customInflow = 0;
   let customOutflow = 0;
@@ -2290,7 +2408,7 @@ function buildSubLedgerContainer(dateKey) {
     </div>
     <div class="footer-stat">
       <span class="lbl">Rent Received:</span>
-      <span class="val" style="color:var(--apple-green-text);">${formatCurrency(rentVal)}</span>
+      <span class="val footer-rent-val" style="color:var(--apple-green-text);">${formatCurrency(rentVal)}</span>
     </div>
     <div class="footer-stat">
       <span class="lbl">Custom Inflows:</span>
@@ -2298,7 +2416,7 @@ function buildSubLedgerContainer(dateKey) {
     </div>
     <div class="footer-stat">
       <span class="lbl">Expenses:</span>
-      <span class="val" style="color:var(--apple-red-solid);">${formatCurrency(totalOut)}</span>
+      <span class="val footer-expenses-val" style="color:var(--apple-red-solid);">${formatCurrency(totalOut)}</span>
     </div>
     ${landlordRentVal > 0 ? `
     <div class="footer-stat">
@@ -2314,11 +2432,11 @@ function buildSubLedgerContainer(dateKey) {
     ` : ''}
     <div class="footer-stat">
       <span class="lbl">Weekly Delta:</span>
-      <span class="val ${w.calculatedDelta >= 0 ? 'delta-positive' : 'delta-negative'}">${formatCurrency(w.calculatedDelta)}</span>
+      <span class="val footer-delta-val ${w.calculatedDelta >= 0 ? 'delta-positive' : 'delta-negative'}">${formatCurrency(w.calculatedDelta)}</span>
     </div>
     <div class="footer-stat">
       <span class="lbl" style="font-weight:700;">Rolling Vault:</span>
-      <span class="val" style="font-weight:800;text-decoration:underline;">${formatCurrency(w.calculatedBalance)}</span>
+      <span class="val footer-balance-val" style="font-weight:800;text-decoration:underline;">${formatCurrency(w.calculatedBalance)}</span>
     </div>
   `;
 
@@ -2592,7 +2710,7 @@ function setupEventListeners() {
 
         // Custom columns
         db.settings.columns.forEach(col => {
-          if (col.editable) {
+          if (col.editable && col.id !== 'offering') {
             rowObj[col.label] = (w.customCells && w.customCells[col.id]) || '';
           }
         });
@@ -2617,10 +2735,10 @@ function setupEventListeners() {
           tenantsData.push({
             "Month": mKey,
             "Room Name": db.settings.tenantNames[tId] || tId,
-            "Monthly Rent Base ($)": db.settings.tenantRates[tId] || 0.00,
+            "Monthly Rent Base (Rs)": db.settings.tenantRates[tId] || 0.00,
             "Settled": t.paid ? "PAID" : "UNPAID",
             "Payment Sunday Allocation": t.paid ? t.paymentDate : "N/A",
-            "Amount Received ($)": t.paid ? t.amount : 0.00
+            "Amount Received (Rs)": t.paid ? t.amount : 0.00
           });
         });
       });
@@ -2634,7 +2752,7 @@ function setupEventListeners() {
             expensesData.push({
               "Date (Sunday Cycle)": dateKey,
               "Expense Description": exp.description,
-              "Amount ($)": parseFloat(exp.amount) || 0,
+              "Amount (Rs)": parseFloat(exp.amount) || 0,
               "Receipt Path": exp.receipt || "No Receipt Linked"
             });
           });
@@ -3145,6 +3263,11 @@ const modalLoanTitle = document.getElementById('modal-loan-title');
 
 let tempLoanPayments = [];
 
+function todayLocal() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 function renderTempPayments() {
   const tbody = document.getElementById('loan-payments-tbody');
   if (!tbody) return;
@@ -3248,7 +3371,7 @@ if (btnAddLoan) {
     loanType.value = "deposit";
     loanTarget.value = "";
     loanNotes.value = "";
-    document.getElementById('new-payment-date').value = new Date().toISOString().split('T')[0];
+    document.getElementById('new-payment-date').value = todayLocal();
     document.getElementById('new-payment-amount').value = '';
     tempLoanPayments = [];
     renderTempPayments();
@@ -3317,7 +3440,7 @@ function openEditLoanModal(loan) {
   loanType.value = loan.type;
   loanTarget.value = loan.targetAmount.toFixed(2);
   loanNotes.value = loan.notes || "";
-  document.getElementById('new-payment-date').value = new Date().toISOString().split('T')[0];
+  document.getElementById('new-payment-date').value = todayLocal();
   document.getElementById('new-payment-amount').value = '';
   
   // Clone existing payments
