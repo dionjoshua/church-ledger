@@ -17,6 +17,7 @@ window.onerror = function(message, source, lineno, colno, error) {
 const views = {
   dashboard: document.getElementById('view-dashboard'),
   grid: document.getElementById('view-grid'),
+  rents: document.getElementById('view-rents'),
   tenants: document.getElementById('view-tenants'),
   hotel: document.getElementById('view-hotel'),
   governance: document.getElementById('view-governance')
@@ -192,6 +193,8 @@ function applyProfileCustomizations() {
   if (govTab) govTab.style.display = isPersonal ? 'none' : 'flex';
   const hotelTab = document.querySelector('.nav-item[data-view="hotel"]');
   if (hotelTab) hotelTab.style.display = isPersonal ? 'none' : 'flex';
+  const rentsTab = document.querySelector('.nav-item[data-view="rents"]');
+  if (rentsTab) rentsTab.style.display = isPersonal ? 'none' : 'flex';
   
   // Update sidebar section title
   const sidebarSectionTitle = document.querySelector('.nav-section-title');
@@ -293,6 +296,7 @@ async function initMobileAccessPanel() {
         recalculateLedger(true); // Pass skipSave=true so remote reload doesn't re-push back
         renderGrid();
         if (typeof renderTenants === 'function') renderTenants();
+        if (window.Rents) window.Rents.render();
         if (typeof renderGovernance === 'function') renderGovernance();
         renderDashboard();
       } catch (err) {
@@ -844,6 +848,7 @@ function switchView(viewName) {
   const allViews = {
     dashboard: document.getElementById('view-dashboard'),
     grid: document.getElementById('view-grid'),
+    rents: document.getElementById('view-rents'),
     tenants: document.getElementById('view-tenants'),
     hotel: document.getElementById('view-hotel'),
     governance: document.getElementById('view-governance')
@@ -865,6 +870,8 @@ function switchView(viewName) {
     renderGovernance();
   } else if (viewName === 'grid') {
     renderGrid();
+  } else if (viewName === 'rents') {
+    if (window.Rents) window.Rents.render();
   } else if (viewName === 'tenants') {
     renderTenants();
     if (window.Building) window.Building.render();
@@ -1175,6 +1182,60 @@ function refreshLedgerFigures() {
   });
 }
 
+// --- One month at a time ---
+// The Ledger shows a single month (or all of them), chosen on a strip of twelve.
+let ledgerMonth = '';            // 'YYYY-MM', 'all', or '' until the first draw
+const ledgerMonths = document.getElementById('ledger-months');
+
+// Twelve months as buttons, each filled as far as info(month).fill (0 to 1).
+// The Rents page uses the same strip.
+function monthStripHtml(year, selected, info) {
+  let html = `<div class="month-strip"><button type="button" class="icon-pill" data-year-step="-1" aria-label="Year before">‹</button><div class="month-chips">`;
+  for (let i = 1; i <= 12; i++) {
+    const m = `${year}-${String(i).padStart(2, '0')}`;
+    const x = info(m);
+    const name = new Date(m + '-01T00:00:00').toLocaleString('en-US', { month: 'short' });
+    html += `<button type="button" class="month-chip${m === selected ? ' is-on' : ''}${x.late ? ' is-late' : ''}" data-month="${m}"${x.off ? ' disabled' : ''} aria-pressed="${m === selected}" title="${escHtml(x.tip)}"><i style="--v:${Math.max(0, Math.min(1, x.fill)).toFixed(3)}"></i><b>${name}</b><small>${escHtml(x.note)}</small></button>`;
+  }
+  return html + `</div><button type="button" class="icon-pill" data-year-step="1" aria-label="Year after">›</button></div>`;
+}
+
+// The month to open on: this month, or the latest one before it that has entries
+function usualLedgerMonth(months) {
+  const now = todayLocal().slice(0, 7);
+  const past = months.filter(m => m <= now);
+  return past.length ? past[past.length - 1] : months[0] || now;
+}
+
+let ledgerYear = '';
+function renderLedgerMonths(sortedDates) {
+  const months = [...new Set(sortedDates.map(getMonthKey))];
+  if (ledgerMonth !== 'all' && !months.includes(ledgerMonth)) { ledgerMonth = usualLedgerMonth(months); ledgerYear = ''; }
+  const years = [...new Set(months.map(m => m.slice(0, 4)))];
+  if (!years.includes(ledgerYear)) ledgerYear = ledgerMonth === 'all' ? usualLedgerMonth(months).slice(0, 4) : ledgerMonth.slice(0, 4);
+  const totals = {};
+  sortedDates.forEach(d => { totals[getMonthKey(d)] = (totals[getMonthKey(d)] || 0) + (parseFloat(db.weeks[d].offering) || 0); });
+  const most = Math.max(1, ...Object.values(totals));
+  const word = activeProfile === 'personal' ? 'income' : 'offerings';
+  const html = monthStripHtml(ledgerYear, ledgerMonth, m => ({
+    fill: (totals[m] || 0) / most,
+    note: totals[m] === undefined ? '–' : formatCompactCurrency(totals[m]).replace(/^(LKR|Rs)\.?\s*/, ''),
+    off: totals[m] === undefined,
+    tip: totals[m] === undefined ? 'No entries' : `${formatCurrency(totals[m])} ${word}`
+  })) + `<button type="button" class="btn btn-sm ${ledgerMonth === 'all' ? 'btn-primary' : 'btn-quiet'}" data-month="all" aria-pressed="${ledgerMonth === 'all'}">All months</button>`;
+  if (ledgerMonths._html !== html) { ledgerMonths._html = html; ledgerMonths.innerHTML = html; }
+  ledgerMonths.querySelector('[data-year-step="-1"]').disabled = years.indexOf(ledgerYear) <= 0;
+  ledgerMonths.querySelector('[data-year-step="1"]').disabled = years.indexOf(ledgerYear) >= years.length - 1;
+}
+ledgerMonths.addEventListener('click', e => {
+  const step = e.target.closest('[data-year-step]');
+  const chip = e.target.closest('[data-month]');
+  if (step) ledgerYear = String(Number(ledgerYear) + Number(step.dataset.yearStep));
+  else if (chip) { ledgerMonth = chip.dataset.month; if (gridSearch.value) gridSearch.value = ''; }
+  else return;
+  renderGrid();
+});
+
 function renderGrid() {
   // A. Build Dynamic headers from settings.columns
   gridHeaderRow.innerHTML = '';
@@ -1225,13 +1286,15 @@ function renderGrid() {
   const fragment = document.createDocumentFragment();
   const sortedDates = Object.keys(db.weeks).sort();
   const query = gridSearch.value.trim().toLowerCase();
-  
+  renderLedgerMonths(sortedDates);
+  ledgerMonths.classList.toggle('is-searching', !!query);   // a search looks through every month
+
   let currentMonthName = '';
 
   sortedDates.forEach(dateKey => {
     const w = db.weeks[dateKey];
     
-    if (query && !weekMatchesSearch(w, dateKey, query)) return;
+    if (query ? !weekMatchesSearch(w, dateKey, query) : ledgerMonth !== 'all' && getMonthKey(dateKey) !== ledgerMonth) return;
 
     // Determine Month title bracket
     const dateObj = new Date(dateKey + 'T00:00:00');
@@ -1263,12 +1326,8 @@ function renderGrid() {
       topDiv.appendChild(titleSpan);
       bracketContainer.appendChild(topDiv);
 
-      // Tenant Roster Panel
-      const rosterDiv = document.createElement('div');
-      rosterDiv.className = 'month-tenant-roster';
-
-      // From the month the building account starts, rent is recorded on the
-      // Building page. A month that already holds rent here keeps its cards.
+      // From the month the building account starts, rent is recorded there.
+      // A month that already holds rent here stays with the church ledger.
       const rentMoved = window.Building && window.Building.tookOver(mKey) &&
         !Object.values((db.months[mKey] && db.months[mKey].tenants) || {}).some(t => t && t.paid);
 
@@ -1276,6 +1335,7 @@ function renderGrid() {
       if (!db.months[mKey]) {
         db.months[mKey] = { tenants: {} };
       }
+      if (!db.months[mKey].tenants) db.months[mKey].tenants = {};   // the cloud drops empty lists
 
       // Populate default rooms in months if they are missing
       const rosterIds = rentMoved ? [] : Object.keys(db.settings.tenantRates);
@@ -1290,147 +1350,16 @@ function renderGrid() {
         }
       });
 
-      // Loop through tenants
-      rosterIds.forEach(tId => {
-        const tName = db.settings.tenantNames[tId] || tId;
-        const baseRate = db.settings.tenantRates[tId] || 0.00;
-        const tenantData = db.months[mKey].tenants[tId];
-
-        const card = document.createElement('div');
-        card.className = 'month-tenant-card';
-
-        // Top row: Name + Base rate
-        const info = document.createElement('div');
-        info.className = 'month-tenant-info';
-        
-        const nameText = document.createElement('span');
-        nameText.className = 'month-tenant-name';
-        nameText.textContent = tName;
-        info.appendChild(nameText);
-
-        const rateText = document.createElement('span');
-        rateText.className = 'month-tenant-rate';
-        rateText.textContent = formatCurrency(baseRate);
-        info.appendChild(rateText);
-        card.appendChild(info);
-
-        // Date picker dropdown
-        const dateSelect = document.createElement('select');
-        dateSelect.className = 'month-tenant-date-select';
-        
-        const yr = parseInt(mKey.split('-')[0]);
-        const mo = parseInt(mKey.split('-')[1]);
-        const daysInMonth = new Date(yr, mo, 0).getDate();
-        
-        const allDays = [];
-        for (let d = 1; d <= daysInMonth; d++) {
-          const dateStr = `${yr}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-          allDays.push(dateStr);
-          const opt = document.createElement('option');
-          opt.value = dateStr;
-          const dateObj = new Date(dateStr + 'T00:00:00');
-          opt.textContent = dateObj.toLocaleString('en-US', { month: 'short', day: 'numeric', weekday: 'short' });
-          dateSelect.appendChild(opt);
-        }
-
-        if (tenantData.paymentDate && allDays.includes(tenantData.paymentDate)) {
-          dateSelect.value = tenantData.paymentDate;
-        } else {
-          dateSelect.value = allDays[0] || dateKey;
-          tenantData.paymentDate = dateSelect.value;
-        }
-
-        dateSelect.disabled = !tenantData.paid;
-
-        dateSelect.addEventListener('change', () => {
-          tenantData.paymentDate = dateSelect.value;
-          tenantData.updatedAt = Date.now();
-          recalculateLedger();
-          renderGrid();
-        });
-
-        // Controls container
-        const controls = document.createElement('div');
-        controls.className = 'month-tenant-controls';
-
-        // Row 1: Amount + Toggle
-        const row1 = document.createElement('div');
-        row1.className = 'month-tenant-controls-row';
-
-        const amountGroup = document.createElement('div');
-        amountGroup.className = 'month-tenant-amount-group';
-        const amountLabel = document.createElement('span');
-        amountLabel.className = 'amt-label';
-        amountLabel.textContent = 'Paid';
-
-        const amountInput = document.createElement('input');
-        amountInput.type = 'number';
-        amountInput.placeholder = baseRate.toFixed(0);
-        amountInput.value = tenantData.customAmount !== undefined ? tenantData.customAmount : (tenantData.paid ? tenantData.amount : '');
-        amountInput.disabled = !tenantData.paid;
-        
-        amountInput.addEventListener('change', () => {
-          const newAmt = parseFloat(amountInput.value);
-          if (!isNaN(newAmt) && newAmt >= 0) {
-            tenantData.customAmount = newAmt;
-            tenantData.amount = newAmt;
-            tenantData.updatedAt = Date.now();
-            recalculateLedger();
-          }
-        });
-        amountGroup.appendChild(amountLabel);
-        amountGroup.appendChild(amountInput);
-
-        // iOS Toggle
-        const switchLabel = document.createElement('label');
-        switchLabel.className = 'ios-switch';
-        const input = document.createElement('input');
-        input.type = 'checkbox';
-        input.checked = tenantData.paid;
-        const slider = document.createElement('span');
-        slider.className = 'ios-slider';
-
-        input.addEventListener('change', () => {
-          tenantData.updatedAt = Date.now();
-          if (input.checked) {
-            tenantData.paid = true;
-            const effectiveAmount = tenantData.customAmount !== undefined ? tenantData.customAmount : baseRate;
-            tenantData.amount = effectiveAmount;
-            amountInput.value = effectiveAmount.toFixed(0);
-            amountInput.disabled = false;
-            tenantData.paymentDate = dateSelect.value;
-            dateSelect.disabled = false;
-          } else {
-            tenantData.paid = false;
-            tenantData.amount = 0.00;
-            amountInput.disabled = true;
-            dateSelect.disabled = true;
-          }
-          recalculateLedger();
-          renderGrid();
-        });
-
-        switchLabel.appendChild(input);
-        switchLabel.appendChild(slider);
-
-        row1.appendChild(amountGroup);
-        row1.appendChild(switchLabel);
-        controls.appendChild(row1);
-
-        // Row 2: Date picker (full width)
-        controls.appendChild(dateSelect);
-
-        card.appendChild(controls);
-        rosterDiv.appendChild(card);
-      });
-
-      if (rentMoved) {
-        rosterDiv.innerHTML = `<p class="rent-moved">Rent for this month is recorded on the Building page.</p>`;
-      } else if (Object.keys(db.settings.tenantRates).length === 0) {
-        rosterDiv.innerHTML = `<p style="font-size:11px;color:var(--apple-secondary);padding:6px 0;">No active commercial leases. Register rooms in 'Room Setup'.</p>`;
+      // Rent has its own page; the month only says how it stands
+      if (window.Rents && activeProfile !== 'personal') {
+        const rent = window.Rents.month(mKey);
+        const link = document.createElement('button');
+        link.type = 'button';
+        link.className = 'btn btn-quiet btn-sm rent-link';
+        link.textContent = rentMoved || !rent.people ? 'Open rents ›' : `Rent: ${rent.done} of ${rent.people} paid ›`;
+        link.addEventListener('click', () => window.Rents.show(mKey));
+        topDiv.appendChild(link);
       }
-
-      bracketContainer.appendChild(rosterDiv);
       bracketTd.appendChild(bracketContainer);
       bracketTr.appendChild(bracketTd);
       fragment.appendChild(bracketTr);
@@ -1484,7 +1413,7 @@ function renderGrid() {
           let hoverExplanation = [];
           Object.keys(db.months).forEach(mk => {
             if (mk === mKey) {
-              Object.keys(db.months[mk].tenants).forEach(tId => {
+              Object.keys(db.months[mk].tenants || {}).forEach(tId => {
                 const t = db.months[mk].tenants[tId];
                 if (t.paid && t.paymentDate === dateKey) {
                   hoverExplanation.push(`${db.settings.tenantNames[tId] || tId}: ${formatCurrency(t.amount)}`);
@@ -2925,6 +2854,8 @@ function setupEventListeners() {
     });
 
     db.weeks[inputVal] = newWeek;
+    ledgerMonth = getMonthKey(inputVal);      // show the month it was added to
+    ledgerYear = '';
 
     closeRowModal();
     recalculateLedger();

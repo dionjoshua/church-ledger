@@ -6,9 +6,11 @@
  *
  *  Overview    rings turning around a gold coin
  *  Ledger      an abacus that keeps counting
+ *  Rents       a ring of keys
  *  Building    the real building: open a floor, look into its shops and rooms
  *  Hotel       moon, stars and a service bell
  *  Governance  church arches, one inside the other
+ *  Page end    a small town with the church and the building
  *  Figures     coins, a house and a receipt on the three Overview tiles
  *
  * Drag sideways on a header to spin its model; tap to set it off. Drawing stops
@@ -344,6 +346,9 @@
   // ── The models ─────────────────────────────────────────────────────────────
   // s.t seconds, s.tap seconds since the last tap (large when idle)
   function goldCoin(r) { push(); size(r); draw(shape.coin, C.gold, METAL); push(); rx(PI / 2); move(0, 0, 0.14); draw(shape.thin, C.amber, METAL); move(0, 0, -0.28); draw(shape.thin, C.amber, METAL); pop(); pop(); }
+  // ground, grass and hill colours of the town, by page
+  var TOWN = { dashboard: ['b8f15f', '8fd032', '6fb32a'], grid: ['2f54ff', '5f7bff', '3d5cf0'], rents: ['3fd8c6', '26c2b0', '17a594'], tenants: ['ff6b3a', 'ff8a5e', 'e0521f'], hotel: ['ff9fc6', 'fb85b4', 'e8629a'], governance: ['ffd034', 'f3bb0c', 'dd9f00'] };
+  Object.keys(TOWN).forEach(function (k) { TOWN[k] = TOWN[k].map(rgb); });
   var SCENES = {
     dashboard: { field: C.lime, tilt: 0.2, floor: -1.75, bits: [C.limeD, C.white, C.sun], draw: function (s) {
       var t = s.t, k = 1 + 0.12 * Math.exp(-s.tap * 3) * sin(s.tap * 16), fast = 5 * Math.exp(-s.tap * 1.4);
@@ -403,6 +408,79 @@
       });
       push(); move(0, 0.05 + sin(t * 1.4) * 0.12, 1.15 * open + 0.35 + kick); ry(t * 1.5); rx(PI / 2); goldCoin(0.24); pop();
       push(); move(0, -1.45, 0); draw(box(1.5, 0.05, 1.1, 0.04), C.amber, MATTE); pop();
+    } },
+
+    rents: { field: rgb('3fd8c6'), tilt: 0.12, floor: -1.7, sway: 0.5, bits: [rgb('a8f2e8'), C.white, C.sun], draw: function (s) {
+      var t = s.t, jingle = Math.exp(-s.tap * 1.5) * sin(s.tap * 13) * 0.5;
+      move(0, 0.2, 0);
+      push(); move(0, 0.95, 0); rz(jingle * 0.4); size(0.62); draw(shape.ring2, C.white, METAL); pop();
+      [[C.sun, -0.52, 0.95], [C.tang, 0.04, 1.12], [C.cobalt, 0.56, 0.9]].forEach(function (k, i) {
+        push(); move(k[1] * 0.35, 0.36, (i - 1) * 0.2); size(k[2]);
+        rz(k[1] * 0.75 + sin(t * 1.5 + i * 1.3) * 0.1 + jingle * (i - 1.4)); ry(sin(t * 0.9 + i * 2) * 0.55 + jingle);
+        push(); move(0, -0.34, 0); size(0.46); draw(shape.ring3, k[0]); draw(shape.ring3, k[0]); pop();
+        push(); move(0, -1.2, 0); draw(box(0.085, 0.52, 0.07, 0.05), k[0]); pop();
+        push(); move(0.15, -1.6, 0); draw(box(0.15, 0.06, 0.06, 0.04), k[0]); move(-0.03, 0.22, 0); draw(box(0.12, 0.06, 0.06, 0.04), k[0]); pop();
+        pop();
+      });
+      push(); move(0.95, -0.9 + sin(t * 1.4) * 0.09, 0.5); ry(t * 1.6); rx(PI / 2); goldCoin(0.27); pop();
+    } },
+
+    // The town at the end of every page. It takes the colour of the page it is on
+    world: { field: C.lime, tilt: 0.16, small: true, town: true, draw: function (s) {
+      var t = s.t, dark = root.classList.contains('dark-theme'), tone = TOWN[active ? active.name : 'dashboard'] || TOWN.dashboard, i, hop = Math.exp(-s.tap * 1.6) * Math.abs(sin(s.tap * 8)), wide = s.wide || 8;
+      s.def.field = tone[0];
+      move(0, -1.5, 0);
+      push(); move(0, -1.02, 0); size(1, 1, 0.62); draw(box(11, 1, 3.2, 0.5), tone[1], MATTE); pop();
+      push(); move(-5.4, -1.25, -1.6); size(3.6, 2.3, 1.5); draw(shape.ball, tone[2], MATTE); pop();
+      push(); move(4.9, -1.45, -1.7); size(4.4, 2.8, 1.5); draw(shape.ball, tone[2], MATTE); pop();
+      push(); move(0, 0.001, 1.0); draw(box(11, 0.02, 0.3, 0.018), C.cream, MATTE); pop();                    // road
+      // sky: sun by day, moon by night, and clouds
+      push(); move(-wide * 0.42, 2.75 + sin(t * 0.5) * 0.08, -2.2); if (dark) { rz(0.4); size(0.52); draw(shape.moon, C.moon, [0.5, 0, 0.35, 0], true); } else { ry(t * 0.4); size(0.5); draw(shape.ball, C.sun, GLOW, true); } pop();
+      for (i = 0; i < 4; i++) {
+        var cx = ((i * 0.27 + t * 0.011 * (1 + i * 0.22)) % 1) * wide * 2.5 - wide * 1.25;
+        push(); move(cx, 2.35 + (i % 3) * 0.34, -1.9); size(0.8 + (i % 2) * 0.25);
+        [[0, 0, 0.26], [0.27, -0.04, 0.19], [-0.27, -0.05, 0.2], [0.08, 0.14, 0.2]].forEach(function (c) { push(); move(c[0], c[1], 0); size(c[2], c[2] * 0.8, c[2]); draw(shape.ball, dark ? C.sky : C.white, MATTE, true); pop(); }); pop();
+      }
+      // the church, with a bell that swings
+      push(); move(-1.55, hop * 0.3, 0); ry(0.32 + sin(t * 0.4) * 0.06);
+      block(0.35, 0.5, 0, 0.75, 0.5, 0.48, C.white, MATTE, 0.04);
+      for (i = -1; i <= 1; i += 2) { push(); move(0.4, 1.17, i * 0.28); rx(i * 0.75); draw(box(0.84, 0.05, 0.44, 0.04), C.cobalt); pop(); block(0.35, 0.5, i * 0.49, 0.1, 0.2, 0.02, C.sun, GLOW, 0.018); block(0.8, 0.5, i * 0.49, 0.1, 0.2, 0.02, C.sun, GLOW, 0.018); }
+      block(-0.55, 0.85, 0, 0.32, 0.85, 0.32, C.cream, MATTE, 0.04);
+      block(-0.55, 0.28, 0.33, 0.13, 0.26, 0.02, C.tang, GLOSS, 0.018); block(-0.55, 1.32, 0.32, 0.17, 0.2, 0.015, C.ink, MATTE, 0.014);
+      push(); move(-0.55, 1.42, 0.36); rz(sin(t * 2.4) * 0.3 + hop * sin(s.tap * 14)); move(0, -0.2, 0); size(0.12, 0.15, 0.12); draw(shape.dome, C.gold, METAL); pop();
+      block(-0.55, 1.75, 0, 0.38, 0.05, 0.38, C.cobalt); block(-0.55, 1.88, 0, 0.24, 0.1, 0.24, C.cobalt); block(-0.55, 2.02, 0, 0.12, 0.08, 0.12, C.cobalt);
+      block(-0.55, 2.28, 0, 0.03, 0.2, 0.03, C.gold, METAL, 0.02); block(-0.55, 2.33, 0, 0.11, 0.03, 0.03, C.gold, METAL, 0.02);
+      pop();
+      // the building: ground floor of shops and two floors above
+      push(); move(1.7, 0, -0.1); ry(-0.3 + sin(t * 0.4 + 1) * 0.05);
+      for (var f = 0; f < 3; f++) {
+        push(); move(0, hop * 0.25 * (f + 1), 0);
+        block(0, 0.3 + f * 0.6, 0, 0.95, 0.27, 0.55, f === 1 ? C.white : C.cream, MATTE, 0.03); block(0, 0.585 + f * 0.6, 0, 1, 0.035, 0.6, C.brown, MATTE, 0.03);
+        for (i = 0; i < 4; i++) { var lit = sin(t * 0.6 + i * 2.1 + f * 1.4) > -0.2; if (f) block(-0.66 + i * 0.44, 0.3 + f * 0.6, 0.55, 0.12, 0.14, 0.02, lit ? C.sun : C.cobalt, lit ? GLOW : GLOSS, 0.018); else { push(); move(-0.66 + i * 0.44, 0.44, 0.65); rx(0.6); draw(box(0.2, 0.025, 0.15, 0.02), i % 2 ? C.white : C.pink); pop(); } }
+        pop();
+      }
+      pop();
+      // trees and small houses further along
+      [[-3.1, 0.35, 1], [-0.05, -0.5, 0.85], [0.35, 0.45, 0.7], [3.15, 0.35, 1.05], [-4.3, -0.2, 1.3], [4.25, -0.35, 1.25], [-6.6, 0.2, 1.1], [6.9, 0.3, 1.2], [-8.1, -0.2, 1.3], [8.4, -0.2, 1.1]].forEach(function (p, n) {
+        if (Math.abs(p[0]) > wide + 1) return;
+        push(); move(p[0], 0, p[1]); rz(sin(t * 1.1 + n) * 0.04); size(p[2] * (1 + hop * 0.2));
+        block(0, 0.2, 0, 0.05, 0.22, 0.05, C.brown); move(0, 0.62, 0); size(0.3, 0.38, 0.3); draw(shape.ball, n % 3 ? LEAF : C.limeD, MATTE); pop();
+      });
+      [[-5.4, C.pink], [5.6, C.sky], [7.7, C.tang], [-7.3, C.sun]].forEach(function (p) {
+        if (Math.abs(p[0]) > wide + 1) return;
+        push(); move(p[0], 0, 0); block(0, 0.3, 0, 0.4, 0.3, 0.35, C.white, MATTE, 0.03);
+        for (i = -1; i <= 1; i += 2) { push(); move(i * 0.22, 0.72, 0); rz(-i * 0.72); draw(box(0.34, 0.045, 0.45, 0.035), p[1]); pop(); }
+        block(0, 0.2, 0.36, 0.09, 0.19, 0.015, p[1], GLOSS, 0.014); pop();
+      });
+      // people on the road and a little van
+      for (i = 0; i < 6; i++) {
+        var way = i % 2 ? 1 : -1, px = (((i * 0.171 + t * 0.016 * (1 + (i % 3) * 0.3)) % 1) * 2 - 1) * (wide + 0.8) * way;
+        push(); move(px, 0.03 + hop * 0.3, 1.0 + way * 0.14); size(1.15); person(0, 0, PEOPLE[i], t * 1.6 + i); pop();
+      }
+      push(); move(((t * 0.05 + 0.3) % 1 * 2 - 1) * (wide + 1.6), 0.03 + Math.abs(sin(t * 9)) * 0.008, 1.0);
+      block(0, 0.24, 0, 0.36, 0.17, 0.17, C.tang, GLOSS, 0.06); block(0.22, 0.29, 0, 0.15, 0.08, 0.175, C.sky, GLOSS, 0.03);
+      for (i = -1; i <= 1; i += 2) for (f = -1; f <= 1; f += 2) { push(); move(i * 0.21, 0.08, f * 0.16); rx(PI / 2); size(0.08, 0.2, 0.08); draw(shape.coin, C.ink); pop(); }
+      pop();
     } },
 
     // Small models for the three Overview figures
@@ -494,6 +572,8 @@
     card.addEventListener('pointerenter', function () { poke(s); s.vel += 5; });
     card.addEventListener('click', function () { poke(s); s.vel += 9; });
   });
+  var town = document.getElementById('world');
+  if (town) { var townStage = stage('world', town, town.querySelector('canvas')); town.addEventListener('click', function () { poke(townStage); }); }
   function poke(s) { s.tap = 0; s.tapped = true; }
   root.classList.add('has-3d');
 
@@ -515,13 +595,13 @@
   function render(s, W, H) {
     var d = s.def, near = 1, far = 30, dist = 9, half = Math.tan(14 * PI / 180), asp = W / H, phone = s.w < 560;
     var grow = s.born < 0 ? 0 : 1 + Math.pow(2, -7 * s.born) * -cos(s.born * 7.5);        // springs up on arrival
-    var fit = d.small ? 1.22 : clamp(s.w / 620, 0.74, 1) * (s.name === 'dashboard' ? (phone ? 0.8 : 0.98) : phone ? (s.name === 'tenants' ? 0.92 : 1.02) : 1.16);
+    var fit = d.town ? (s.wide = half * dist * asp / 0.98, 0.98) : d.small ? 1.22 : clamp(s.w / 620, 0.74, 1) * (s.name === 'dashboard' ? (phone ? 0.8 : 0.98) : phone ? (s.name === 'tenants' ? 0.92 : 1.02) : 1.16);
     var look = d.explore ? aimAt(s) : null;
     var cx = look ? look.cx : d.small ? 0 : phone ? 0.54 : 1 - Math.min(0.6, (s.name === 'dashboard' ? 1.05 : 1.5) / asp), cy = look ? look.cy : d.small ? 0 : phone ? { dashboard: 0.28, tenants: -0.06 }[s.name] || 0.16 : s.name === 'dashboard' ? 0.14 : -0.06;
     var P = new Float32Array([1 / (half * asp), 0, 0, 0, 0, 1 / half, 0, 0, -cx, -cy, -(far + near) / (far - near), -1, 0, 0, -2 * far * near / (far - near), 0]);
 
     // camera looks slightly down; the model itself turns
-    var LP = light(look && look.fit > 0.9 ? 4.2 : 3.1), lean = (look ? look.tilt : d.tilt || 0) + s.lean[1] * (look ? 0.06 : 0.22), c = cos(lean), n = sin(lean), eye = [0, n * dist, c * dist];
+    var LP = light(d.town ? 4.6 : look && look.fit > 0.9 ? 4.2 : 3.1), lean = (look ? look.tilt : d.tilt || 0) + s.lean[1] * (look ? 0.06 : 0.22), c = cos(lean), n = sin(lean), eye = [0, n * dist, c * dist];
     var V = new Float32Array([1, 0, 0, 0, 0, c, n, 0, 0, -n, c, 0, 0, 0, -dist, 1]), VP = mul(P, V);
 
     list.length = 0; reset();
