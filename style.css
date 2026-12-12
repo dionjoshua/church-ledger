@@ -32,6 +32,7 @@
   --shadow-float: 0 18px 44px -18px rgba(16, 30, 20, 0.35);
   --shadow-pop: 0 40px 100px -30px rgba(16, 30, 20, 0.5), 0 0 0 1px var(--line);
 
+  --inset: 29px;                    /* every title, table and figure starts on this edge */
   --r-band: 36px;
   --r-tile: 28px;
   --r-inner: 18px;
@@ -235,9 +236,8 @@ html.theme-fading, html.theme-fading *, html.theme-fading *::before {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
   height: 52px;
-  padding: 0 24px 4px 20px;
+  padding: 0 24px 4px;
   border: none;
   border-radius: 20px 20px 0 0;
   background: var(--tab);
@@ -253,7 +253,7 @@ html.theme-fading, html.theme-fading *, html.theme-fading *::before {
 .nav-item[data-view="hotel"]      { --tab: #ff9fc6; --on-tab: #3d0a22; }
 .nav-item[data-view="governance"] { --tab: #ffd034; --on-tab: #2a2000; }
 .nav-item svg { display: none; }
-.nav-item::before { content: attr(data-n); font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.08em; opacity: 0.7; }
+.nav-item::before { content: attr(data-n); font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.08em; margin-right: 10px; opacity: 0.7; }
 .nav-item::after {
   content: attr(data-label);
   font-size: 15.5px;
@@ -263,7 +263,7 @@ html.theme-fading, html.theme-fading *, html.theme-fading *::before {
 }
 .nav-item:hover { transform: translateY(7px); }
 .nav-item:hover::after { font-stretch: 100%; }
-.nav-item.active { transform: none; padding-left: 26px; padding-right: 32px; }
+.nav-item.active { transform: none; padding-left: 30px; padding-right: 30px; }
 .nav-item.active::after { font-weight: 800; }
 
 /* The band joins the tab row: square top-left corner, like a folder */
@@ -325,7 +325,7 @@ html.is-web .window-controls { display: none; }
   letter-spacing: 0.08em;
   white-space: nowrap;
 }
-#live-cloud-badge span { width: 8px !important; height: 8px !important; background: var(--pos) !important; box-shadow: none !important; animation: blink 2.4s ease-in-out infinite; }
+#live-cloud-badge span { width: 8px !important; height: 8px !important; background: var(--pos) !important; animation: blink 2.4s ease-in-out infinite; }
 @keyframes blink { 50% { opacity: 0.3; } }
 
 .titlebar-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; -webkit-app-region: no-drag; }
@@ -457,7 +457,7 @@ html.dark-theme .theme-toggle .i-sun, html:not(.dark-theme) .theme-toggle .i-moo
 .btn-danger:hover { background: var(--neg-soft); border-color: transparent; }
 
 /* Label that rolls up and is replaced by its twin on hover */
-.roll { display: inline-block; height: 1.25em; line-height: 1.25; overflow: hidden; vertical-align: top; }
+.roll { display: block; height: 1.25em; line-height: 1.25; overflow: hidden; }
 .roll > span { position: relative; display: block; transition: transform 0.55s var(--ease-io); }
 .roll > span::after { content: attr(data-t); position: absolute; left: 0; top: 100%; }
 .btn:hover .roll > span { transform: translateY(-100%); }
@@ -655,14 +655,17 @@ html.dark-theme .tint-tangerine { --tint: #3a1206; --tint-ink: #ff9d7a; }
 .odo-col { display: flex; flex-direction: column; will-change: transform; }
 .odo-col > span { display: block; height: 1em; line-height: 1; text-align: center; }
 .odo-s { display: inline-block; line-height: 1; }
-.odo-cur { align-self: flex-start; margin: 0.34em 0.5em 0 0; font-family: var(--mono); font-size: max(11px, 0.16em); font-weight: 500; font-stretch: 100%; letter-spacing: 0.1em; line-height: 1; opacity: 0.75; }
+/* The currency hangs from the top of the digits: margin in digit sizes, text in its own */
+.odo-cur { align-self: flex-start; margin: 0.13em 0.1em 0 0; line-height: 0; }
+.odo-cur-text { display: block; font-family: var(--mono); font-size: max(11px, 0.16em); font-weight: 500; font-stretch: 100%; letter-spacing: 0.1em; line-height: 0.7; opacity: 0.75; }
 .odo-dec { display: inline-flex; align-items: baseline; opacity: 0.45; }
-.fixed-reserves .odo-cur, .telemetry-card.stat .odo-cur { margin-top: 0.2em; font-size: max(10.5px, 0.26em); }
+.fixed-reserves .odo-cur-text, .telemetry-card.stat .odo-cur-text { font-size: max(10.5px, 0.26em); }
+.fixed-reserves .odo-cur, .telemetry-card.stat .odo-cur { margin-right: 0.18em; }
 
 /* ---------- Neutral tiles (chart, tables) ---------- */
 .tile { position: relative; border-radius: var(--r-tile); background: var(--tile); border: 1px solid var(--line); }
 
-.chart-panel { padding: 26px 26px 14px; overflow: hidden; }
+.chart-panel { padding: 26px var(--inset) 14px; overflow: hidden; }
 .chart-header { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 14px; margin-bottom: 12px; }
 .tile-title { font-size: 30px; font-weight: 800; font-stretch: 78%; line-height: 1; letter-spacing: -0.02em; }
 .tile-sub { margin-top: 6px; font-size: 14px; color: var(--muted); }
@@ -1180,6 +1183,7 @@ html.dark-theme .expanded .row-expander { color: #0b0d0b; }
 }
 
 @media (max-width: 760px) {
+  :root { --inset: 19px; }
   .tabs { height: 54px; }
   .nav-list { gap: 4px; }
   .nav-item { flex: 1 1 auto; justify-content: center; height: 46px; padding: 0 8px 4px; border-radius: 16px 16px 0 0; }
@@ -1417,7 +1421,7 @@ td[data-label]::before { content: none; }
 .bld-stepper .icon-pill { font-size: 22px; line-height: 1; padding-bottom: 3px; }
 
 .bld-figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.bld-fig { display: flex; flex-direction: column; gap: 4px; padding: 22px 24px; min-width: 0; container-type: inline-size; }
+.bld-fig { display: flex; flex-direction: column; gap: 4px; padding: 22px 20px 22px var(--inset); min-width: 0; container-type: inline-size; }
 .bld-fig + .bld-fig { border-left: 1px solid var(--line); }
 .bld-fig-label { font-size: 13.5px; font-weight: 700; color: var(--muted); }
 .bld-fig-value { font-size: clamp(20px, 13cqi, 34px); font-weight: 800; font-stretch: 78%; line-height: 1.1; letter-spacing: -0.02em; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -1435,7 +1439,7 @@ td.bld-acts .btn + .btn { margin-left: 6px; }
 .bld-acts-row { margin: 16px 0 4px; }
 .bld-pad { padding: 0 18px 14px; }
 
-.bld-account { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 18px; padding: 26px; }
+.bld-account { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 18px; padding: 26px var(--inset); }
 .bld-balance { font-size: clamp(38px, 7cqi, 76px); font-weight: 800; font-stretch: 76%; line-height: 1; letter-spacing: -0.03em; margin-top: 6px; white-space: nowrap; }
 .bld-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .bld-lines { display: flex; flex-direction: column; }
@@ -1506,7 +1510,7 @@ html.dark-theme .cal-bar.is-booked, html.dark-theme .cal-bar.is-missed, html.dar
 @container pane (max-width: 700px) {
   .bld-figs, .bld-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bld-cols { grid-template-columns: minmax(0, 1fr); }
-  .bld-fig { padding: 16px; }
+  .bld-fig { padding: 16px 12px 16px var(--inset); }
   .bld-fig:nth-child(odd) { border-left: none; }
   .bld-fig:nth-child(n+3) { border-top: 1px solid var(--line); }
   .bld-tabs { display: flex; width: 100%; }
@@ -1616,3 +1620,109 @@ html.is-alive:not(.dark-theme) .tile::after { background: radial-gradient(340px 
 @keyframes markIn { from { transform: scale(0) rotate(-30deg); } }
 @keyframes paneIn { from { transform: translate(var(--dx), var(--dy)) scale(0.2); opacity: 0; } }
 .intro-fly { position: fixed; z-index: 950; transform-origin: 0 0; pointer-events: none; }
+
+/* ==========================================================================
+   3D models (ui-3d.js) and motion that never stops
+   ========================================================================== */
+.scene-3d { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
+.has-3d .band-art { display: none; }
+.is-alive .hero-card { touch-action: pan-y; }
+.has-3d .tile-icon { visibility: hidden; }
+.mini-3d { position: absolute; right: 4px; top: 2px; width: clamp(96px, 10.5vw, 150px); height: clamp(96px, 10.5vw, 150px); pointer-events: none; }
+.has-3d .telemetry-card.stat .card-meta { position: relative; z-index: 1; max-width: min(16ch, calc(100% - 70px)); }
+
+/* Colour slowly moving inside each header */
+.is-alive .band::before, .is-alive .band::after {
+  content: "";
+  position: absolute;
+  z-index: -2;
+  width: 70%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(closest-side, var(--field-2), transparent);
+  will-change: transform;
+}
+.is-alive .band::before { left: -18%; top: -60%; animation: driftA 13s ease-in-out infinite alternate; }
+.is-alive .band::after { right: -14%; bottom: -80%; animation: driftB 17s ease-in-out infinite alternate; }
+@keyframes driftA { to { transform: translate(55%, 42%) scale(1.35); } }
+@keyframes driftB { to { transform: translate(-70%, -30%) scale(0.8); } }
+
+/* Titles: solid letters that float one after another */
+.is-alive .view-title { perspective: 700px; }
+.is-alive .view-title .ch {
+  animation: letterFloat 4.6s ease-in-out infinite;
+  animation-delay: calc(var(--i, 0) * -0.34s);
+  text-shadow: 0.007em 0.007em 0 var(--depth), 0.014em 0.014em 0 var(--depth), 0.021em 0.021em 0 var(--depth), 0.028em 0.028em 0 var(--depth), 0.035em 0.035em 0 var(--depth);
+}
+.band { --depth: color-mix(in srgb, var(--field-2) 72%, var(--on-field)); }
+.tone-cobalt .band { --depth: #0f2a9e; }
+@keyframes letterFloat { 50% { translate: 0 -0.035em; rotate: y 9deg; } }
+
+/* Cards hover in space */
+.is-alive .telemetry-grid, .is-alive .month-tenant-roster { perspective: 1300px; }
+.is-alive .telemetry-card.stat { animation: cardFloat 6.5s ease-in-out infinite; }
+.is-alive .telemetry-card.stat:nth-child(3) { animation-delay: -2.1s; }
+.is-alive .telemetry-card.stat:nth-child(4) { animation-delay: -4.2s; }
+@keyframes cardFloat { 0%, 100% { translate: 0 0; } 50% { translate: 0 -7px; } }
+.is-alive .month-tenant-card, .is-alive .fixed-reserves { transform: perspective(800px) rotateX(calc(var(--rx, 0) * 9deg)) rotateY(calc(var(--ry, 0) * 11deg)); transition: transform 0.35s var(--ease), box-shadow 0.3s; }
+.is-alive .month-tenant-card:hover { transform: perspective(800px) translateY(-4px) rotateX(calc(var(--rx, 0) * 9deg)) rotateY(calc(var(--ry, 0) * 11deg)); }
+
+/* Light passing over solid buttons and the open tab */
+.is-alive .btn-primary::after, .is-alive .btn-band::after, .is-alive .pill-mark::after, .is-alive .fixed-reserves::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 42%, color-mix(in srgb, currentColor 34%, transparent) 50%, transparent 58%) no-repeat 0 0 / 300% 100%;
+  animation: sheen 5.2s ease-in-out infinite;
+}
+.is-alive .pill-mark { color: var(--bg); }
+.is-alive .fixed-reserves { position: relative; }
+.is-alive .btn-band::after { animation-delay: -1.7s; }
+.is-alive .fixed-reserves::after { animation-delay: -3.4s; }
+@keyframes sheen { 0%, 55% { background-position: 100% 0; } 100% { background-position: 0 0; } }
+
+/* Small signs of life */
+.is-alive #live-cloud-badge span { animation: radar 2.4s ease-out infinite; }
+@keyframes radar { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--pos) 60%, transparent); } 70%, to { box-shadow: 0 0 0 6px transparent; } }
+.is-alive .tag-n { animation: tagTurn 9s var(--ease-io) infinite; }
+@keyframes tagTurn { 0%, 88% { rotate: x 0deg; } 100% { rotate: x 360deg; } }
+.is-alive .chart-area { animation: breathe 4s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: 0.45; } }
+.is-alive .cal-bar.is-staying { background-image: repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.28) 0 10px, transparent 10px 24px); background-size: 200% 100%; animation: stripes 9s linear infinite; }
+@keyframes stripes { to { background-position: -212px 0; } }
+.is-alive .cal-cell.is-today { animation: today 3s ease-in-out infinite; }
+@keyframes today { 50% { background-color: var(--brand-soft); } }
+
+/* ==========================================================================
+   One left edge: page title, tile titles, tables and figures all line up
+   ========================================================================== */
+.gov-head { padding-left: calc(var(--inset) - 6px); padding-right: calc(var(--inset) - 6px); padding-top: 20px; }
+.settings-table th:first-child, .settings-table td:first-child:not([colspan]), .roster-table th:first-child, .roster-table td:first-child:not([colspan]) { padding-left: calc(var(--inset) - 6px); }
+.settings-table th:last-child, .settings-table td:last-child:not([colspan]), .roster-table th:last-child, .roster-table td:last-child:not([colspan]) { padding-right: calc(var(--inset) - 6px); }
+.bld-pad, .cal { padding-left: calc(var(--inset) - 6px); padding-right: calc(var(--inset) - 6px); }
+.cal-legend { padding-left: calc(var(--inset) - 6px); padding-right: calc(var(--inset) - 6px); }
+.bld-setup { padding-left: var(--inset); padding-right: var(--inset); }
+.month-bracket-row td[colspan] { padding-left: var(--inset) !important; padding-right: var(--inset) !important; }
+.month-bracket-container { left: var(--inset); width: calc(100cqi - 2 * var(--inset)); }
+.excel-grid > thead > tr > th:first-child, .excel-grid > tbody > tr > td:first-child:not([colspan]) { padding-left: var(--inset); }
+@container ledger (max-width: 900px) {
+  .excel-grid > tbody > tr[data-date-key] { padding-left: var(--inset); padding-right: var(--inset); }
+  .excel-grid > tbody > tr[data-date-key] > td:first-child { left: var(--inset); padding: 0; }
+  .month-bracket-container { width: auto; }
+}
+@container pane (max-width: 700px) {
+  .settings-table > tbody > tr, .roster-table > tbody > tr { padding-left: calc(var(--inset) - 6px); padding-right: calc(var(--inset) - 6px); }
+  .settings-table > tbody > tr > td:first-child:not([colspan]), .roster-table > tbody > tr > td:first-child:not([colspan]), .settings-table > tbody > tr > td:last-child:not([colspan]), .roster-table > tbody > tr > td:last-child:not([colspan]) { padding-left: 0; padding-right: 0; }
+  .cal { padding-left: calc(var(--inset) - 6px); padding-right: calc(var(--inset) - 6px); }
+}
+.telemetry-card.stat { padding-left: calc(var(--inset) + 1px); padding-right: calc(var(--inset) + 1px); }
+
+/* Ledger rows: arrow, date and delete button share one centre line */
+.excel-grid > tbody > tr > td:last-child .btn-danger { width: 30px; height: 30px; padding: 0 !important; line-height: 1; }
+@container ledger (max-width: 900px) {
+  .excel-grid > tbody > tr[data-date-key] > td:first-child { top: 17px; }
+  .excel-grid > tbody > tr[data-date-key] > td:last-child { top: 15px; right: calc(var(--inset) - 8px); }
+}

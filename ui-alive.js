@@ -108,6 +108,7 @@
   function makeScene(pane) {
     var svg = pane.querySelector('.band-art');
     if (!svg) return null;
+    if (root.classList.contains('has-3d')) return { start: function () {}, stop: function () {}, tap: function () {} };   // ui-3d.js draws a real model instead
     var els = all('.art-el', svg), name = pane.id.replace('view-', ''), tweens = [], timers = [];
     function every(min, max, fn) {
       var id = { stop: false };
@@ -179,7 +180,7 @@
 
   // Tilting an Android phone shifts the header art a little (iPhones ask permission, so they skip it)
   if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission !== 'function') {
-    var tilt = { x: 0, y: 0 }, base = null;
+    var tilt = window.clTilt = { x: 0, y: 0 }, base = null;
     var gx = gsap.quickTo(tilt, 'x', { duration: 0.8, ease: 'power3.out', onUpdate: function () { if (activePane) { var b = activePane.querySelector('.band-art'); if (b) { b.style.setProperty('--gx', tilt.x.toFixed(1) + 'px'); b.style.setProperty('--gy', tilt.y.toFixed(1) + 'px'); } } } });
     var gy = gsap.quickTo(tilt, 'y', { duration: 0.8, ease: 'power3.out' });
     window.addEventListener('deviceorientation', function (e) {
@@ -236,6 +237,7 @@
     sceneTimer = setTimeout(safe(function () { if (activePane === pane && scenes[pane.id]) scenes[pane.id].start(); }), wait + 1500);
     risen = new WeakMap(); risenKeys = {};
     requestAnimationFrame(safe(function () {
+      all('.view-title .ch', pane).forEach(function (c, i) { c.style.setProperty('--i', i); });
       pills(false);
       watchRows();
       var host = pane.querySelector('.bld-root');
@@ -258,7 +260,7 @@
       risen.set(el, 1);
       if (key) risenKeys[key] = 1;
       if (performance.now() < enteringUntil || en.boundingClientRect.top < window.innerHeight * 0.5) return;
-      play(el, [{ opacity: 0, transform: 'translateY(34px) scale(0.985)' }, { opacity: 1, transform: 'none' }], 620, OUT, Math.min(n++, 6) * 45);
+      play(el, [{ opacity: 0, transform: 'perspective(1100px) translateY(46px) rotateX(-22deg) scale(0.97)', transformOrigin: '50% 0' }, { opacity: 1, transform: 'perspective(1100px)', transformOrigin: '50% 0' }], 780, OUT, Math.min(n++, 6) * 55);
     });
   }, { root: viewport, rootMargin: '0px 0px 24px 0px' }) : null;
   function rowKey(el) {
@@ -424,9 +426,9 @@
   }), true);
 
   // ── A light that follows the pointer across tiles ──────────────────────────
-  var lit = null;
+  var lit = null, TILTS = '.telemetry-card.stat, .month-tenant-card, .fixed-reserves';
   function light(e) {
-    var t = e.target.closest ? e.target.closest('.tile, .telemetry-card.stat, .modal-card') : null;
+    var t = e.target.closest ? e.target.closest('.month-tenant-card, .fixed-reserves, .tile, .telemetry-card.stat, .modal-card') : null;
     if (lit && lit !== t) lit.classList.remove('is-lit');
     lit = t;
     if (!t) return;
@@ -434,7 +436,7 @@
     t.style.setProperty('--mx', (e.clientX - r.left).toFixed(0) + 'px');
     t.style.setProperty('--my', (e.clientY - r.top).toFixed(0) + 'px');
     t.classList.add('is-lit');
-    if (t.matches('.telemetry-card.stat')) {                  // the three figure tiles also tilt in space
+    if (t.matches(TILTS)) {                                   // cards also tilt in space
       t.style.setProperty('--ry', ((e.clientX - r.left) / r.width * 2 - 1).toFixed(3));
       t.style.setProperty('--rx', (1 - (e.clientY - r.top) / r.height * 2).toFixed(3));
     }
@@ -445,10 +447,10 @@
     lightQueued = true;
     requestAnimationFrame(function () { lightQueued = false; light(e); });
   }, { passive: true });
-  function dim() { if (lit) { lit.classList.remove('is-lit'); if (lit.matches('.stat')) { lit.style.setProperty('--rx', 0); lit.style.setProperty('--ry', 0); } lit = null; } }
+  function dim() { if (lit) { lit.classList.remove('is-lit'); if (lit.matches(TILTS)) { lit.style.setProperty('--rx', 0); lit.style.setProperty('--ry', 0); } lit = null; } }
   document.addEventListener('pointerup', function (e) { if (e.pointerType !== 'mouse') setTimeout(dim, 260); });
   document.addEventListener('pointercancel', dim);
-  document.addEventListener('pointerout', function (e) { var t = e.target.closest && e.target.closest('.telemetry-card.stat'); if (t && !t.contains(e.relatedTarget)) { t.style.setProperty('--rx', 0); t.style.setProperty('--ry', 0); } });
+  document.addEventListener('pointerout', function (e) { var t = e.target.closest && e.target.closest(TILTS); if (t && !t.contains(e.relatedTarget)) { t.style.setProperty('--rx', 0); t.style.setProperty('--ry', 0); } });
 
   // ── Popups grow from the button that opened them ───────────────────────────
   all('.modal-backdrop').forEach(function (back) {
@@ -458,10 +460,10 @@
     var parts = function () { return all('.form-group, .bld-hint, .payments-summary, .bld-acts-row, .bld-line, .bld-sub, .bld-copy, .bld-total, .modal-actions, .flow-switch-container, .payments-ledger-container', body).filter(function (n) { return n.offsetParent && !n.parentElement.closest('.payments-ledger-container'); }).slice(0, 16); };
     function enter() {
       var r = card.getBoundingClientRect(), fresh = performance.now() - last.time < 1200;
-      if (phone()) play(card, [{ transform: 'translateY(100%)' }, { transform: 'none' }], 680, 'cubic-bezier(0.16, 1.12, 0.3, 1)');
+      if (phone()) play(card, [{ transform: 'perspective(1200px) translateY(100%) rotateX(-38deg)' }, { transform: 'perspective(1200px)' }], 780, 'cubic-bezier(0.16, 1.12, 0.3, 1)');
       else if (fresh) {
         var cx = card.offsetLeft + card.offsetWidth / 2, cy = card.offsetTop + card.offsetHeight / 2;
-        play(card, [{ transform: 'translate(' + (last.x - cx) * 0.85 + 'px,' + (last.y - cy) * 0.85 + 'px) scale(0.12)', opacity: 0, borderRadius: '120px' }, { opacity: 1, offset: 0.3 }, { transform: 'none', opacity: 1 }], 720, SPRING);
+        play(card, [{ transform: 'perspective(1200px) translate(' + (last.x - cx) * 0.85 + 'px,' + (last.y - cy) * 0.85 + 'px) rotateX(' + (last.y > cy ? -60 : 60) + 'deg) rotateY(' + (last.x > cx ? 50 : -50) + 'deg) scale(0.12)', opacity: 0, borderRadius: '120px' }, { opacity: 1, offset: 0.3 }, { transform: 'perspective(1200px)', opacity: 1 }], 820, SPRING);
       }
       parts().forEach(function (n, i) { play(n, [{ opacity: 0, transform: 'translateY(26px)' }, { opacity: 1, transform: 'none' }], 560, OUT, 130 + i * 38); });
       height = card.offsetHeight;
@@ -748,6 +750,49 @@
       if (an) { an.onfinish = done; an.oncancel = done; } else done();
     }), 1300);
   }
+
+  // ── Never still: something small is always happening ───────────────────────
+  // Constant motion lives in style.css and ui-3d.js. On top of that, every second
+  // or two one of these plays on the page you are looking at. They pause while
+  // you type, while a popup is open and while the app is in the background.
+  function few(sel, max) { return activePane ? all(sel, activePane).filter(shown).slice(0, max || 40) : []; }
+  function wave(els, frames, ms, step, ease) { els.forEach(function (el, i) { play(el, frames, ms, ease || OUT, i * step); }); return els.length; }
+  var HOP = [{ translate: '0 0' }, { translate: '0 -9px' }, { translate: '0 2px' }, { translate: '0 0' }];
+  var moments = [
+    function () { return wave(all('.nav-item:not(.active)').filter(shown), [{ translate: '0 0' }, { translate: '0 -8px' }, { translate: '0 0' }], 700, 85, SPRING); },
+    function () { var b = document.querySelector('.brand-mark'); play(b, [{ transform: 'perspective(160px) rotateY(0deg)' }, { transform: 'perspective(160px) rotateY(360deg)' }], 1300, 'cubic-bezier(0.5, 0, 0.1, 1)'); blinked = 0; blink(); return 1; },
+    function () { return wave(few('.view-title .ch'), [{ rotate: 'x 0deg' }, { rotate: 'x 360deg' }], 1100, 60, 'cubic-bezier(0.5, 0, 0.1, 1)'); },
+    function () { return wave(few('.view-title .ch'), [{ translate: '0 0', scale: 1 }, { translate: '0 -13%', scale: 1.05 }, { translate: '0 0', scale: 1 }], 720, 55, SPRING); },
+    function () { return wave(few('.hero-card .odo-d, .hero-card .odo-s'), [{ translate: '0 0' }, { translate: '0 -0.1em' }, { translate: '0 0' }], 620, 42); },
+    function () { return wave(few('.telemetry-card.stat .odo-d'), [{ translate: '0 0' }, { translate: '0 -0.16em' }, { translate: '0 0' }], 560, 22); },
+    function () { return wave(few('.telemetry-card.stat'), [{ rotate: 'y 0deg' }, { rotate: 'y 8deg' }, { rotate: 'y -5deg' }, { rotate: 'y 0deg' }], 1500, 130, 'ease-in-out'); },
+    function () { return wave(few('.chart-bar-expense', 90), [{ scale: '1 1' }, { scale: '1 1.28' }, { scale: '1 1' }], 640, 16, SPRING); },
+    function () { return wave(few('.chart-dot-revenue', 90), [{ scale: 1 }, { scale: 1.7 }, { scale: 1 }], 520, 18); },
+    function () { return wave(few('.excel-grid > tbody > tr[data-date-key], .roster-table > tbody > tr, .settings-table > tbody > tr', 24), [{ backgroundColor: 'transparent' }, { backgroundColor: 'var(--brand-soft)' }, { backgroundColor: 'transparent' }], 900, 60, 'ease-in-out'); },
+    function () { return wave(few('.row-expander'), [{ scale: 1 }, { scale: 1.28 }, { scale: 1 }], 560, 60, SPRING); },
+    function () { return wave(few('.month-tenant-card'), [{ rotate: 'y 0deg' }, { rotate: 'y 16deg' }, { rotate: 'y -8deg' }, { rotate: 'y 0deg' }], 1300, 80, 'ease-in-out'); },
+    function () { return wave(few('.status-badge'), [{ scale: 1 }, { scale: 1.1 }, { scale: 1 }], 560, 45, SPRING); },
+    function () { return wave(few('.cal-bar'), HOP, 800, 90, SPRING); },
+    function () { return wave(few('.cal-head .cal-days > span'), HOP, 620, 45, SPRING); },
+    function () { return wave(few('.bld-fig-value, .bld-balance'), [{ translate: '0 0' }, { translate: '0 -5px' }, { translate: '0 0' }], 700, 90, SPRING); },
+    function () { return wave(few('.tile-title, .month-title, .gov-head .card-meta', 6), [{ translate: '0 0' }, { translate: '7px 0' }, { translate: '0 0' }], 900, 110, SPRING); },
+    function () { return wave(all('.titlebar-actions svg').filter(shown), [{ translate: '0 0' }, { translate: '0 -4px' }, { translate: '0 2px' }, { translate: '0 0' }], 620, 80, SPRING); },
+    function () { return wave(few('.btn-band svg, .search-pill svg, .toolbar .btn svg'), [{ rotate: '0deg' }, { rotate: '-18deg' }, { rotate: '200deg' }, { rotate: '180deg' }, { rotate: '360deg' }], 1500, 150, 'ease-in-out'); },
+    function () { if (viewport.scrollTop > 300 || !window.clScene) return 0; window.clScene.poke(); return 1; }
+  ], recent = [];
+  window.clMoments = moments;
+  function typing() { var a = document.activeElement; return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); }
+  (function again() {
+    setTimeout(safe(function () {
+      again();
+      if (document.hidden || typing() || performance.now() < enteringUntil + 900 || document.querySelector('.modal-backdrop.active')) return;
+      for (var tries = 0; tries < 14; tries++) {
+        var i = Math.floor(Math.random() * moments.length);
+        if (recent.indexOf(i) >= 0) continue;
+        if (moments[i]()) { recent.push(i); if (recent.length > 5) recent.shift(); return; }
+      }
+    }), rand(1000, 1900));
+  })();
 
   // The first page was already on screen when this file loaded
   var first = document.querySelector('.view-pane.active');
