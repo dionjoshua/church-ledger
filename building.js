@@ -863,6 +863,7 @@
   // ── Cloud updates ──────────────────────────────────────────────────────────
   function onStoreChange() {
     render();
+    window.dispatchEvent(new Event('cl:building-change'));
     var start = S().settings.startMonth || '';
     if (start !== lastStart) {                     // the ledger hides rent it no longer records
       lastStart = start;
@@ -896,6 +897,9 @@
     // Has this month's rent moved to the building account? Months where the church
     // ledger already holds rent always stay there.
     tookOver: function (m) { return ready() && m >= S().settings.startMonth; },
+    records: function () { return ready() ? S() : null; },          // for the Rents page, to read only
+    open: function (act, data) { reopen = null; ACTIONS[act]({ dataset: data }); },
+    showRooms: function () { if (ready() && Object.keys((db.settings && db.settings.tenantRates) || {}).length) { tab = 'before'; render(); } legacy.scrollIntoView({ block: 'center' }); },
     backup: function () { return ready() ? JSON.parse(JSON.stringify(S())) : undefined; },
     restore: function (raw) { return store ? store.replaceAll(raw) : Promise.resolve(false); },
     sheets: function () {

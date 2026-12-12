@@ -45,6 +45,7 @@
       "browser-bridge.js",
       "building-core.js",
       "building.js",
+      "rents.js",
       "xlsx.full.min.js",
       "ui-motion.js",
       "ui-3d.js",

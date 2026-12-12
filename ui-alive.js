@@ -176,7 +176,39 @@
     var p = Math.max(0, Math.min(1, viewport.scrollTop / (band.offsetHeight || 1)));
     if (band._p !== p) { band._p = p; band.style.setProperty('--p', p.toFixed(3)); }
   }
-  viewport.addEventListener('scroll', function () { if (!scrollQueued) { scrollQueued = true; requestAnimationFrame(onScroll); } }, { passive: true });
+  viewport.addEventListener('scroll', function () { if (!scrollQueued) { scrollQueued = true; requestAnimationFrame(function () { onScroll(); depth(); }); } }, { passive: true });
+
+  // ── Depth below the header ─────────────────────────────────────────────────
+  // Behind everything a coloured ground drifts; inside every tile shapes move at
+  // their own pace as you scroll, and a tile rises to full size as it comes up.
+  var ground = document.createElement('div');
+  ground.className = 'ground'; ground.setAttribute('aria-hidden', 'true');
+  ground.innerHTML = '<i></i><i></i><i></i>';
+  document.body.appendChild(ground);
+  function dress() {
+    if (!activePane) return;
+    all('.tile, .rent-card', activePane).forEach(function (t, i) {
+      if (t.querySelector(':scope > .tile-art')) return;
+      var art = document.createElement('div');
+      art.className = 'tile-art v' + i % 3; art.setAttribute('aria-hidden', 'true');
+      art.innerHTML = '<i></i><i></i><i></i>';
+      t.appendChild(art);
+    });
+    depth();
+  }
+  function depth() {
+    if (!activePane) return;
+    var H = viewport.clientHeight || 1, top = viewport.getBoundingClientRect().top;
+    ground.style.setProperty('--y', viewport.scrollTop.toFixed(0));
+    // read every position first, then write, so the page is measured only once
+    all('.tile, .rent-card', activePane).map(function (t) { return [t, t.offsetParent ? t.getBoundingClientRect() : null]; }).forEach(function (p) {
+      var r = p[1];
+      if (!r || r.bottom < top - 200 || r.top > top + H + 200) return;
+      var mid = Math.max(-1, Math.min(1, ((r.top + r.bottom) / 2 - top) / H * 2 - 1)), rise = Math.max(0, Math.min(1, (top + H - r.top + 46) / (H * 0.24)));
+      p[0].style.setProperty('--shift', mid.toFixed(3));
+      p[0].style.setProperty('--in', (viewport.scrollTop < 4 ? 1 : rise).toFixed(3));
+    });
+  }
 
   // Tilting an Android phone shifts the header art a little (iPhones ask permission, so they skip it)
   if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission !== 'function') {
@@ -240,6 +272,7 @@
       all('.view-title .ch', pane).forEach(function (c, i) { c.style.setProperty('--i', i); });
       pills(false);
       watchRows();
+      dress();
       var host = pane.querySelector('.bld-root');
       if (host) { countAll(host, true, wait + 320); drawStays(host, wait + 420); remember(host); }
       if (pane.id === 'view-dashboard') setTimeout(dressChart, 60);
@@ -271,7 +304,7 @@
   }
   function watchRows() {
     if (!riser) return;
-    all('.view-pane.active .excel-grid > tbody > tr:not(.sub-ledger-row), .view-pane.active .roster-table > tbody > tr, .view-pane.active .settings-table > tbody > tr, .view-pane.active .bld-root > .tile').forEach(function (r) {
+    all('.view-pane.active .excel-grid > tbody > tr:not(.sub-ledger-row), .view-pane.active .roster-table > tbody > tr, .view-pane.active .settings-table > tbody > tr, .view-pane.active .bld-root > .tile, .view-pane.active .rent-card').forEach(function (r) {
       if (!risen.has(r)) riser.observe(r);
     });
   }
@@ -324,6 +357,7 @@
       var old = memory.get(host);
       pills(true);
       watchRows();
+      dress();
       if (!old || performance.now() < enteringUntil) { remember(host); return; }
 
       if (old.context !== context(host)) {                    // another month, week or tab: slide that way
@@ -399,7 +433,7 @@
   window.addEventListener('resize', function () { pills(false); });
 
   // ── Touch: ink, squash and spring ──────────────────────────────────────────
-  var PRESS = '.btn, .icon-pill, .nav-item, .flow-tab, .sub-tab-btn, .cal-cell, .cal-bar, .cal-room, .row-expander, .modal-close-btn, .btn-add-payment, .panel-btn, .profile-pill, .select-pill, .month-tenant-card, .telemetry-card.stat';
+  var PRESS = '.btn, .icon-pill, .nav-item, .flow-tab, .sub-tab-btn, .cal-cell, .cal-bar, .cal-room, .row-expander, .modal-close-btn, .btn-add-payment, .panel-btn, .profile-pill, .select-pill, .month-chip, .rent-dot, .telemetry-card.stat';
   var INK = '.btn, .icon-pill, .nav-item, .flow-tab, .sub-tab-btn, .cal-cell, .cal-bar, .btn-add-payment, .panel-btn';
   document.addEventListener('pointerdown', safe(function (e) {
     last.x = e.clientX; last.y = e.clientY; last.time = performance.now();
@@ -426,9 +460,9 @@
   }), true);
 
   // ── A light that follows the pointer across tiles ──────────────────────────
-  var lit = null, TILTS = '.telemetry-card.stat, .month-tenant-card, .fixed-reserves';
+  var lit = null, TILTS = '.telemetry-card.stat, .rent-card, .fixed-reserves';
   function light(e) {
-    var t = e.target.closest ? e.target.closest('.month-tenant-card, .fixed-reserves, .tile, .telemetry-card.stat, .modal-card') : null;
+    var t = e.target.closest ? e.target.closest('.rent-card, .fixed-reserves, .tile, .telemetry-card.stat, .modal-card') : null;
     if (lit && lit !== t) lit.classList.remove('is-lit');
     lit = t;
     if (!t) return;
@@ -477,7 +511,7 @@
     })).observe(back, { attributes: true, attributeFilter: ['class'] });
 
     // Going from one popup screen to the next: the card grows or shrinks to fit
-    if (back.id === 'modal-building') new MutationObserver(safe(function (list) {
+    if (back.id === 'modal-building' || back.id === 'modal-rent') new MutationObserver(safe(function (list) {
       if (!open || !back.classList.contains('active') || !list.some(function (m) { return m.target === body; })) return;
       var h = card.offsetHeight;
       if (height && Math.abs(h - height) > 4) play(card, [{ height: height + 'px', overflow: 'hidden' }, { height: h + 'px', overflow: 'hidden' }], 460, OUT);
@@ -557,7 +591,7 @@
   if (exportBtn) exportBtn.addEventListener('click', function () { play(exportBtn.querySelector('.arrow'), [{ transform: 'none' }, { transform: 'translate(22px, -22px)', opacity: 0, offset: 0.45 }, { transform: 'translate(-22px, 22px)', opacity: 0, offset: 0.46 }, { transform: 'none', opacity: 1 }], 650, SWIFT); });
 
   // ── The Ledger ─────────────────────────────────────────────────────────────
-  var grid = document.getElementById('grid-body'), cells = {}, opened = null, toggled = null, letThrough = false;
+  var grid = document.getElementById('grid-body'), cells = {}, opened = null, letThrough = false;
   function gridSnapshot() {
     var snap = {};
     all('tr[data-date-key]', grid).forEach(function (tr) {
@@ -596,27 +630,10 @@
         play(row.querySelector('.row-expander'), [{ transform: 'rotate(0deg) scale(0.8)' }, { transform: 'rotate(90deg) scale(1)' }], 560, SPRING);
       }
     }
-    if (toggled) {
-      var t = toggled; toggled = null;
-      var month = all('.month-bracket-row', grid).filter(function (b) { var m = b.querySelector('.month-title'); return m && m.textContent === t.month; })[0];
-      var card = month && month.querySelectorAll('.month-tenant-card')[t.index], slider = card && card.querySelector('.ios-slider');
-      if (slider) {
-        var a = t.on ? 'translateX(0)' : 'translateX(18px)', z = t.on ? 'translateX(18px)' : 'translateX(0)';
-        try { slider.animate([{ transform: a, width: '18px' }, { width: '25px', offset: 0.3 }, { transform: z, width: '18px' }], { duration: 560, easing: SPRING, pseudoElement: '::before' }); } catch (e) {}
-        play(slider, [{ backgroundColor: t.on ? 'var(--line-2)' : 'var(--brand)' }, {}], 320);
-        play(card, [{ scale: 1 }, { scale: 1.035 }, { scale: 1 }], 620, SPRING);
-        if (t.on) { glow(card); var r = slider.getBoundingClientRect(); burst(r.left + r.width / 2, r.top + r.height / 2, 34, 0.8); buzz([10, 30, 20]); } else buzz(10);
-      }
-    }
+
   }
   if (grid) {
     new MutationObserver(function () { if (!gridQueued) { gridQueued = true; requestAnimationFrame(safe(gridChanged)); } }).observe(grid, { childList: true, subtree: true });
-    document.addEventListener('change', function (e) {
-      var i = e.target;
-      if (!i.matches || !i.matches('.month-tenant-card .ios-switch input')) return;
-      var card = i.closest('.month-tenant-card'), row = card.closest('.month-bracket-row');
-      toggled = { on: i.checked, index: Array.prototype.indexOf.call(card.parentElement.children, card), month: row.querySelector('.month-title').textContent };
-    }, true);
     document.addEventListener('click', function (e) {
       var x = e.target.closest ? e.target.closest('.row-expander') : null;
       if (!x || !grid.contains(x) || letThrough) return;
@@ -770,7 +787,11 @@
     function () { return wave(few('.chart-dot-revenue', 90), [{ scale: 1 }, { scale: 1.7 }, { scale: 1 }], 520, 18); },
     function () { return wave(few('.excel-grid > tbody > tr[data-date-key], .roster-table > tbody > tr, .settings-table > tbody > tr', 24), [{ backgroundColor: 'transparent' }, { backgroundColor: 'var(--brand-soft)' }, { backgroundColor: 'transparent' }], 900, 60, 'ease-in-out'); },
     function () { return wave(few('.row-expander'), [{ scale: 1 }, { scale: 1.28 }, { scale: 1 }], 560, 60, SPRING); },
-    function () { return wave(few('.month-tenant-card'), [{ rotate: 'y 0deg' }, { rotate: 'y 16deg' }, { rotate: 'y -8deg' }, { rotate: 'y 0deg' }], 1300, 80, 'ease-in-out'); },
+    function () { return wave(few('.rent-card'), [{ rotate: 'y 0deg' }, { rotate: 'y 9deg' }, { rotate: 'y -5deg' }, { rotate: 'y 0deg' }], 1300, 90, 'ease-in-out'); },
+    function () { return wave(few('.month-chip'), HOP, 620, 40, SPRING); },
+    function () { return wave(few('.month-chip'), [{ rotate: 'x 0deg' }, { rotate: 'x 360deg' }], 1000, 55, 'cubic-bezier(0.5, 0, 0.1, 1)'); },
+    function () { return wave(few('.rent-dot i', 80), [{ scale: 1 }, { scale: 1.6 }, { scale: 1 }], 480, 14); },
+    function () { return wave(few('.rent-lines b, .rent-sum strong'), [{ translate: '0 0' }, { translate: '0 -4px' }, { translate: '0 0' }], 560, 60, SPRING); },
     function () { return wave(few('.status-badge'), [{ scale: 1 }, { scale: 1.1 }, { scale: 1 }], 560, 45, SPRING); },
     function () { return wave(few('.cal-bar'), HOP, 800, 90, SPRING); },
     function () { return wave(few('.cal-head .cal-days > span'), HOP, 620, 45, SPRING); },
@@ -793,6 +814,17 @@
       }
     }), rand(1000, 1900));
   })();
+
+  // Choosing a month in the Ledger: its Sundays swing in from that side
+  var strip = document.getElementById('ledger-months'), was = '';
+  if (strip) strip.addEventListener('click', safe(function (e) {
+    var chip = e.target.closest('[data-month]');
+    if (!chip) return;
+    var dir = was && chip.dataset.month < was ? -1 : 1; was = chip.dataset.month;
+    watchRows();
+    few('.excel-grid > tbody > tr', 16).forEach(function (r, i) { risen.set(r, 1); play(r, [{ opacity: 0, transform: 'perspective(1100px) translateX(' + dir * 90 + 'px) rotateY(' + dir * -14 + 'deg)' }, { opacity: 1, transform: 'perspective(1100px)' }], 640, OUT, i * 42); });
+    depth();
+  }));
 
   // The first page was already on screen when this file loaded
   var first = document.querySelector('.view-pane.active');

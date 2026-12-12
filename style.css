@@ -796,37 +796,6 @@ html.dark-theme .tint-tangerine { --tint: #3a1206; --tint-ink: #ff9d7a; }
 .month-bracket-container { display: flex; flex-direction: column; gap: 14px; }
 .month-header-top { display: flex; align-items: center; gap: 12px; }
 .month-title { font-family: var(--display); font-size: 26px; font-weight: 600; letter-spacing: -0.015em; color: var(--text); text-transform: capitalize; }
-.month-tenant-roster { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
-.month-tenant-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 14px;
-  border-radius: var(--r-inner);
-  background: var(--tile-2);
-  transition: transform 0.4s var(--spring), background-color 0.2s;
-}
-.month-tenant-card:hover { transform: translateY(-2px); background: var(--tile-3); }
-.month-tenant-info { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.month-tenant-name { font-size: 14px; font-weight: 700; color: var(--text); white-space: normal; }
-.month-tenant-rate { font-family: var(--mono); font-size: 11px; color: var(--faint); }
-.month-tenant-controls { display: flex; flex-direction: column; gap: 8px; }
-.month-tenant-controls-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.month-tenant-amount-group { display: flex; align-items: center; gap: 7px; }
-.month-tenant-amount-group .amt-label { font-size: 12px; color: var(--muted); }
-.month-tenant-amount-group input, .month-tenant-date-select {
-  height: 34px;
-  padding: 0 10px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--line);
-  background: var(--tile);
-  color: var(--text);
-  font-size: 12.5px;
-}
-.month-tenant-amount-group input { width: 100px; text-align: right; font-family: var(--mono); }
-.month-tenant-date-select { width: 100%; cursor: pointer; }
-.month-tenant-amount-group input:focus, .month-tenant-date-select:focus { border-color: var(--brand); box-shadow: 0 0 0 4px var(--brand-soft); }
-.month-tenant-amount-group input:disabled, .month-tenant-date-select:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .ios-switch { position: relative; display: inline-block; width: 42px; height: 24px; flex-shrink: 0; }
 .ios-switch input { opacity: 0; width: 0; height: 0; }
@@ -1268,9 +1237,6 @@ html.dark-theme .expanded .row-expander { color: #0b0d0b; }
 /* Month heading and expanded detail never make the table wider than its tile */
 .month-bracket-row td[colspan] { padding-left: 16px !important; padding-right: 16px !important; }
 .month-bracket-container { position: sticky; left: 16px; width: calc(100cqi - 32px); white-space: normal; }
-.month-tenant-roster { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
-.month-tenant-card { min-width: 0; }
-.month-tenant-card input, .month-tenant-card select { min-width: 0; max-width: 100%; }
 .sub-ledger-container { position: sticky; left: 0; width: 100cqi; box-sizing: border-box; }
 .sub-ledger-container table { width: 100%; }
 .sub-ledger-container input, .sub-ledger-container select { min-width: 0; max-width: 100%; box-sizing: border-box; }
@@ -1585,7 +1551,6 @@ html.is-alive:not(.dark-theme) .tile::after { background: radial-gradient(340px 
 
 /* The app redraws the whole Ledger on each tap; only a newly opened Sunday should move */
 .is-alive .sub-ledger-container { animation: none; }
-.is-alive .month-tenant-card:hover { transform: translateY(-4px) scale(1.012); }
 .line-ghost { position: fixed; z-index: 1100; pointer-events: none; background: var(--tile); border-radius: 14px; }
 
 /* Calendar */
@@ -1660,13 +1625,12 @@ html.is-alive:not(.dark-theme) .tile::after { background: radial-gradient(340px 
 @keyframes letterFloat { 50% { translate: 0 -0.035em; rotate: y 9deg; } }
 
 /* Cards hover in space */
-.is-alive .telemetry-grid, .is-alive .month-tenant-roster { perspective: 1300px; }
+.is-alive .telemetry-grid { perspective: 1300px; }
 .is-alive .telemetry-card.stat { animation: cardFloat 6.5s ease-in-out infinite; }
 .is-alive .telemetry-card.stat:nth-child(3) { animation-delay: -2.1s; }
 .is-alive .telemetry-card.stat:nth-child(4) { animation-delay: -4.2s; }
 @keyframes cardFloat { 0%, 100% { translate: 0 0; } 50% { translate: 0 -7px; } }
-.is-alive .month-tenant-card, .is-alive .fixed-reserves { transform: perspective(800px) rotateX(calc(var(--rx, 0) * 9deg)) rotateY(calc(var(--ry, 0) * 11deg)); transition: transform 0.35s var(--ease), box-shadow 0.3s; }
-.is-alive .month-tenant-card:hover { transform: perspective(800px) translateY(-4px) rotateX(calc(var(--rx, 0) * 9deg)) rotateY(calc(var(--ry, 0) * 11deg)); }
+.is-alive .fixed-reserves { transform: perspective(800px) rotateX(calc(var(--rx, 0) * 9deg)) rotateY(calc(var(--ry, 0) * 11deg)); transition: transform 0.35s var(--ease), box-shadow 0.3s; }
 
 /* Light passing over solid buttons and the open tab */
 .is-alive .btn-primary::after, .is-alive .btn-band::after, .is-alive .pill-mark::after, .is-alive .fixed-reserves::after {
@@ -1804,3 +1768,169 @@ html.is-alive:not(.dark-theme) .tile::after { background: radial-gradient(340px 
 }
 html:not(.has-3d) .bx-view { display: none; }
 html:not(.has-3d) .is-explorer .bx { margin-top: 12px; }
+
+/* ==========================================================================
+   Rents page, and the month strip it shares with the Ledger
+   ========================================================================== */
+.tone-aqua { --field: #3fd8c6; --field-2: #26c2b0; --on-field: #03302b; --deep: #03302b; --brand: #0b7d71; --brand-line: var(--brand); --brand-soft: color-mix(in srgb, var(--brand) 16%, transparent); }
+html.dark-theme .tone-aqua { --brand: #5fe3d3; }
+.nav-item[data-view="rents"] { --tab: #3fd8c6; --on-tab: #03302b; }
+
+.month-strip { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.month-strip > .icon-pill { flex-shrink: 0; font-size: 22px; line-height: 1; padding-bottom: 3px; }
+.month-strip > .icon-pill:disabled { opacity: 0.25; pointer-events: none; }
+.month-chips { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; }
+.month-chip {
+  position: relative; overflow: hidden; isolation: isolate; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-width: 0; height: 74px; padding: 0 2px 8px;
+  border: 1px solid var(--line); border-radius: 16px; background: var(--tile-2); color: var(--text); line-height: 1.25;
+  transition: transform 0.45s var(--spring), box-shadow 0.3s var(--ease), border-color 0.2s;
+}
+.month-chip > i { position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--field) 48%, var(--tile-2)); transform: scaleY(var(--v)); transform-origin: 50% 100%; transition: transform 0.9s var(--ease); }
+html.dark-theme .month-chip > i { background: color-mix(in srgb, var(--field) 34%, var(--tile-2)); }
+.month-chip b { font-size: 14px; font-weight: 750; }
+.month-chip small { max-width: 100%; overflow: hidden; font-family: var(--mono); font-size: 10.5px; white-space: nowrap; color: var(--text-2); }
+.month-chip.is-late::after { content: ""; position: absolute; top: 9px; width: 7px; height: 7px; border-radius: 50%; background: var(--neg); }
+.month-chip:hover { transform: translateY(-4px); }
+.month-chip.is-on { border-color: var(--text); box-shadow: inset 0 0 0 1.5px var(--text); }
+.month-chip:disabled { opacity: 0.4; pointer-events: none; }
+
+.ledger-months { display: flex; align-items: center; gap: 12px; padding: 14px calc(var(--inset) - 8px); margin-bottom: 20px; }
+.ledger-months .month-strip { flex: 1; }
+.ledger-months.is-searching { opacity: 0.45; }
+.rent-link { margin-left: auto; }
+
+.rent-year { display: grid; gap: 18px; padding: 26px var(--inset); }
+.rent-year-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+.rent-year .tile-title { font-size: clamp(32px, 5cqi, 48px); }
+.rent-bar { position: relative; height: 46px; border-radius: 999px; background: var(--tile-2); box-shadow: inset 0 3px 7px rgba(0, 0, 0, 0.14); overflow: hidden; }
+.rent-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: inherit; background: var(--field); transition: width 1.1s var(--ease); box-shadow: inset 0 -7px 0 var(--field-2), inset 0 5px 0 rgba(255, 255, 255, 0.35); overflow: hidden; }
+.is-alive .rent-bar i::after { content: ""; position: absolute; inset: 0; width: 300%; background: repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.24) 0 16px, transparent 16px 44px); animation: barRun 3.4s linear infinite; }
+@keyframes barRun { to { transform: translateX(-48.5px); } }
+.rent-bar span { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 3px 12px; border-radius: 999px; background: var(--tile); color: var(--text); font-size: 13.5px; font-weight: 750; white-space: nowrap; }
+
+.rent-group h2 { margin: 18px 0 14px; padding-left: var(--inset); font-size: 30px; font-weight: 800; font-stretch: 78%; line-height: 1; letter-spacing: -0.012em; }
+.rent-group h2 span { opacity: 0.5; }
+.rent-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 20px; }
+.rent-card { position: relative; display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 22px; border: 1px solid var(--line); border-radius: var(--r-tile); background: var(--tile); }
+.rent-card header { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.rent-card header > div { flex: 1; min-width: 0; }
+.rent-card h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; font-weight: 800; line-height: 1.2; }
+.rent-card header small { display: block; font-size: 12.5px; color: var(--muted); }
+.rent-card .status-badge { flex-shrink: 0; }
+.rent-face { display: grid; place-items: center; flex-shrink: 0; width: 46px; height: 46px; border-radius: 50%; background: var(--field); color: var(--on-field); font-size: 21px; font-weight: 800; box-shadow: 0 4px 0 var(--field-2); }
+.is-late .rent-face { background: #ff6b3a; color: #2b0b00; box-shadow: 0 4px 0 #c9421a; }
+.rent-sum span { display: block; font-size: 13.5px; font-weight: 700; color: var(--muted); }
+.rent-sum strong { display: block; font-size: clamp(30px, 9cqi, 40px); font-weight: 800; font-stretch: 76%; line-height: 1.05; letter-spacing: -0.02em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.is-late .rent-sum strong { color: var(--neg); }
+.is-clear .rent-sum strong { color: var(--pos); }
+.rent-lines { list-style: none; }
+.rent-lines li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 14.5px; }
+.rent-lines small { display: block; font-size: 12.5px; color: var(--muted); }
+.rent-lines b { font-family: var(--mono); font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.rent-ok { font-size: 14.5px; color: var(--muted); }
+.rent-dots { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); margin-top: auto; }
+.rent-dot { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 7px 0 4px; border: none; border-radius: 9px; background: none; font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+.rent-dot i { width: 14px; height: 14px; border-radius: 50%; background: var(--line-2); transition: transform 0.4s var(--spring); }
+.rent-dot:hover i { transform: scale(1.35); }
+.rent-dot.is-ok i { background: #6db81c; }
+.rent-dot.is-part i { background: linear-gradient(90deg, #ffc400 50%, color-mix(in srgb, #ffc400 30%, transparent) 50%); }
+.rent-dot.is-owe i { background: #f0432f; }
+.rent-dot.is-soon i, .rent-dot.is-none i { background: none; box-shadow: inset 0 0 0 1.5px var(--line-2); }
+.rent-dot.is-here { background: var(--tile-2); color: var(--text); font-weight: 700; }
+.rent-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.rent-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 8px var(--inset) 0; font-size: 13.5px; color: var(--muted); }
+.rent-more:empty { display: none; }
+#modal-rent .modal-card { width: 600px; }
+#modal-rent .bld-line .btn { flex-shrink: 0; }
+
+@container pane (max-width: 700px) {
+  .month-strip { gap: 4px; flex-wrap: wrap; justify-content: space-between; }
+  .month-chips { order: 3; flex: 1 0 100%; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
+  .month-chip { height: 60px; border-radius: 14px; }
+  .ledger-months { flex-direction: column; align-items: stretch; padding: 12px; margin-bottom: 18px; }
+  .ledger-months .month-strip { flex: none; }
+  .month-strip > .icon-pill { display: none; }
+  .rent-year { padding: 20px var(--inset); }
+  .rent-cards { gap: 18px; }
+  .rent-card { padding: 18px; border-radius: 24px; }
+  .month-header-top { flex-wrap: wrap; }
+}
+@container pane (max-width: 700px) {
+  .ledger-months:has([data-year-step]:not(:disabled)) .month-strip > .icon-pill { display: grid; }
+  .rent-link { margin-left: 0; }
+}
+
+/* Six tabs on a phone */
+@media (max-width: 760px) {
+  .nav-list { gap: 3px; }
+  .nav-item::after { font-size: 12.5px; }
+}
+@media (max-width: 420px) {
+  .nav-item, .nav-item.active { padding-left: 3px; padding-right: 3px; }
+  .nav-item::after { font-size: 11.5px; }
+}
+
+/* ==========================================================================
+   Depth below the header
+   ========================================================================== */
+:root { --ground: #f2f0e8; }
+html.dark-theme { --ground: #0b0d0b; }
+/* The ground takes the colour of the page */
+html.is-alive body { --bg: color-mix(in srgb, var(--field) 17%, var(--ground)); transition: background-color 0.7s var(--ease); }
+html.is-alive.dark-theme body { --bg: color-mix(in srgb, var(--field) 8%, var(--ground)); }
+.ground { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.ground i { position: absolute; border-radius: 50%; translate: 0 calc(var(--y, 0) * var(--far, 0.1) * -1px); will-change: transform, translate; }
+.ground i:nth-child(1) { --far: 0.05; width: 70vmax; height: 70vmax; left: -28vmax; top: 34vh; background: radial-gradient(closest-side, color-mix(in srgb, var(--field) 62%, transparent), transparent); animation: groundA 19s ease-in-out infinite alternate; }
+.ground i:nth-child(2) { --far: 0.09; width: 56vmax; height: 56vmax; right: -22vmax; top: 4vh; background: radial-gradient(closest-side, color-mix(in srgb, var(--field) 50%, transparent), transparent); animation: groundB 23s ease-in-out infinite alternate; }
+.ground i:nth-child(3) { --far: 0.16; width: 46vmax; height: 46vmax; left: 30vw; top: 86vh; border: 5vmax solid color-mix(in srgb, var(--field) 26%, transparent); animation: groundC 40s linear infinite; }
+html.dark-theme .ground { opacity: 0.34; }
+@keyframes groundA { to { transform: translate(34vw, -12vh) scale(1.2); } }
+@keyframes groundB { to { transform: translate(-30vw, 26vh) scale(0.86); } }
+@keyframes groundC { 50% { transform: translate(-16vw, -14vh) rotate(180deg) scale(1.15); } to { transform: rotate(360deg); } }
+
+/* Tiles are thick slabs standing on it */
+.is-alive .tile, .is-alive .rent-card, .is-alive .telemetry-card.stat { --slab: color-mix(in srgb, var(--field) 46%, var(--ground)); }
+.is-alive .tile, .is-alive .rent-card { isolation: isolate; border-color: transparent; box-shadow: 0 7px 0 var(--slab), 0 8px 0 rgba(0, 0, 0, 0.08), 0 34px 50px -30px color-mix(in srgb, var(--deep) 60%, transparent); scale: calc(0.95 + 0.05 * var(--in, 1)); translate: 0 calc((1 - var(--in, 1)) * 46px); }
+.is-alive.dark-theme .tile, .is-alive.dark-theme .rent-card { --slab: color-mix(in srgb, var(--field) 36%, #050605); border-color: var(--line); }
+.is-alive .bld-root, .is-alive .bld-cols { gap: 22px; }
+.is-alive .view-header.band, .is-alive .telemetry-grid { margin-bottom: 20px; }
+.is-alive .toolbar { margin-bottom: 18px; }
+.is-alive #bld-legacy { margin-top: 22px; }
+.is-alive .rent-card { transform: perspective(900px) rotateX(calc(var(--rx, 0) * 5deg)) rotateY(calc(var(--ry, 0) * 7deg)); transition: transform 0.4s var(--ease), box-shadow 0.3s var(--ease); }
+.is-alive .rent-card:hover { box-shadow: 0 12px 0 var(--slab), 0 13px 0 rgba(0, 0, 0, 0.08), 0 46px 60px -30px color-mix(in srgb, var(--deep) 70%, transparent); }
+.is-alive .rent-face { animation: faceTurn 7s var(--ease-io) infinite; }
+.is-alive .rent-card:nth-child(2n) .rent-face { animation-delay: -2.3s; }
+.is-alive .rent-card:nth-child(3n) .rent-face { animation-delay: -4.6s; }
+@keyframes faceTurn { 0%, 80% { rotate: y 0deg; } 100% { rotate: y 360deg; } }
+.is-alive .rent-dot.is-owe i { animation: owePulse 2.2s ease-in-out infinite; }
+@keyframes owePulse { 50% { box-shadow: 0 0 0 4px rgba(240, 67, 47, 0.22); } }
+
+/* Shapes moving inside each tile, behind its contents */
+.tile-art { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; pointer-events: none; contain: strict; }
+.tile-art i { position: absolute; display: block; width: var(--s); height: var(--s); translate: 0 calc(var(--shift, 0) * var(--far, 40px)); will-change: transform, translate; }
+.tile-art i:nth-child(1) { --s: clamp(190px, 30cqi, 420px); --far: -70px; right: -6%; top: -24%; border-radius: 50%; border: calc(var(--s) * 0.17) solid color-mix(in srgb, var(--field) 25%, transparent); animation: artTurn 15s ease-in-out infinite alternate; }
+.tile-art i:nth-child(2) { --s: clamp(120px, 17cqi, 240px); --far: 60px; left: 34%; bottom: -14%; border-radius: 50%; background: color-mix(in srgb, var(--field) 20%, transparent); animation: artBob 11s ease-in-out infinite alternate; }
+.tile-art i:nth-child(3) { --s: clamp(90px, 12cqi, 170px); --far: 110px; left: -3%; top: 46%; border-radius: 28%; background: color-mix(in srgb, var(--field) 17%, transparent); animation: artRoll 21s linear infinite; }
+.tile-art { opacity: 0.62; }
+html.dark-theme .tile-art { opacity: 0.4; }
+/* Tile shadows must not show beside or above the tab bar */
+.is-alive .tabs { box-shadow: 0 -3px 0 var(--bg), -28px 0 0 var(--bg), 28px 0 0 var(--bg); }
+.tile-art.v1 i:nth-child(1) { right: auto; left: -8%; border-radius: 30%; }
+.tile-art.v1 i:nth-child(2) { left: auto; right: 8%; border-radius: 999px; width: calc(var(--s) * 1.9); height: calc(var(--s) * 0.7); }
+.tile-art.v1 i:nth-child(3) { left: 48%; top: -8%; border-radius: 50%; }
+.tile-art.v2 i:nth-child(1) { right: 20%; top: 30%; }
+.tile-art.v2 i:nth-child(2) { left: 4%; bottom: auto; top: -18%; border-radius: 26%; }
+.tile-art.v2 i:nth-child(3) { left: auto; right: -2%; top: 12%; }
+@keyframes artTurn { from { transform: perspective(700px) rotateX(18deg) rotateY(-38deg); } to { transform: perspective(700px) translate(-14%, 12%) rotateX(-22deg) rotateY(46deg); } }
+@keyframes artBob { to { transform: translate(46%, -34%) scale(1.22); } }
+@keyframes artRoll { 50% { transform: translate(110%, 20%) rotate(180deg); } to { transform: rotate(360deg); } }
+
+/* The little 3D world every page ends on (ui-3d.js) */
+.world { display: none; }
+.has-3d .world { position: relative; display: block; height: clamp(200px, 23vw, 320px); margin-top: 34px; border-radius: var(--r-band); overflow: hidden; isolation: isolate; background: linear-gradient(color-mix(in srgb, var(--field) 34%, var(--ground)), var(--field)); cursor: pointer; }
+.has-3d.dark-theme .world { background: linear-gradient(color-mix(in srgb, var(--deep) 60%, #06080c), color-mix(in srgb, var(--field) 45%, var(--deep))); }
+.world canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.world .btn { position: absolute; right: 18px; top: 18px; background: var(--deep); color: #fff; }
+.has-3d .viewport-inner { padding-bottom: calc(28px + env(safe-area-inset-bottom)); }
+@media (max-width: 760px) { .has-3d .world { border-radius: 28px; height: 210px; } }
+@media (prefers-reduced-motion: reduce) { .ground i, .tile-art i { animation: none; } }

@@ -22,8 +22,8 @@
   var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var finePointer = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
   var animate = !!gsap && !reduceMotion;
-  var TONES = { dashboard: 'lime', grid: 'cobalt', tenants: 'tangerine', hotel: 'rose', governance: 'sun' };
-  var DEEP = { lime: '#10301c', cobalt: '#0a1440', tangerine: '#3a1005', rose: '#3d0a22', sun: '#2e2302' };
+  var TONES = { dashboard: 'lime', grid: 'cobalt', rents: 'aqua', tenants: 'tangerine', hotel: 'rose', governance: 'sun' };
+  var DEEP = { lime: '#10301c', cobalt: '#0a1440', aqua: '#03302b', tangerine: '#3a1005', rose: '#3d0a22', sun: '#2e2302' };
 
   function revealAll() { root.classList.remove('motion-pending'); }
 
@@ -48,6 +48,9 @@
     if (lenis) lenis.scrollTo(0, { immediate: true });
     else if (viewport) viewport.scrollTop = 0;
   }
+
+  var toTop = document.getElementById('btn-to-top');
+  if (toTop) toTop.addEventListener('click', function () { if (lenis) lenis.scrollTo(0, { duration: 1.4 }); else if (viewport) viewport.scrollTop = 0; });
 
   // ── Today's date in the top bar ────────────────────────────────────────────
   var today = document.querySelector('[data-today]');
@@ -221,7 +224,7 @@
     if (tiles.length) {
       tl.fromTo(tiles, { opacity: 0, y: 60 }, { opacity: 1, y: 0, duration: 1.2, stagger: 0.09, clearProps: 'transform' }, 0.25);
     }
-    var rest = visible(pane.querySelectorAll('.toolbar, .tile'));
+    var rest = visible(pane.querySelectorAll('.toolbar, .tile, .rent-group'));
     if (rest.length) {
       tl.fromTo(rest, { opacity: 0, y: 44 }, { opacity: 1, y: 0, duration: 1.15, stagger: 0.08, clearProps: 'transform' }, tiles.length ? 0.5 : 0.3);
     }
