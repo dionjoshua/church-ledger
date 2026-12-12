@@ -53,6 +53,8 @@
   function move(x, y, z) { for (var i = 0; i < 3; i++) M[12 + i] += M[i] * x + M[4 + i] * y + M[8 + i] * z; }
   function size(x, y, z) { if (y === undefined) y = z = x; for (var i = 0; i < 3; i++) { M[i] *= x; M[4 + i] *= y; M[8 + i] *= z; } }
   function spin(a, b, t) { var c = cos(t), s = sin(t); for (var i = 0; i < 3; i++) { var p = M[a * 4 + i], q = M[b * 4 + i]; M[a * 4 + i] = p * c + q * s; M[b * 4 + i] = q * c - p * s; } }
+  function skew(x, z) { for (var i = 0; i < 3; i++) M[4 + i] += M[i] * x + M[8 + i] * z; }        // leans without tipping over
+  function upright() { var s = Math.hypot(M[0], M[1], M[2]); for (var i = 0; i < 11; i++) if (i % 4 !== 3) M[i] = i % 5 ? 0 : s; }   // turns to face you
   function rx(t) { spin(1, 2, t); }
   function ry(t) { spin(2, 0, t); }
   function rz(t) { spin(0, 1, t); }
@@ -328,17 +330,19 @@
     if (e > 0.12) { plant(long ? -e : 0, long ? 0 : -e, 0.55); push(); move(long ? e - 0.05 : 0, 0, long ? 0 : e - 0.05); block(0, 0.06, 0, 0.07, 0.015, 0.07, C.lime); block(0, 0.13, -0.065, 0.07, 0.07, 0.012, C.lime); pop(); }
     pop();
   }
-  // The road in front: two cars, street lamps and people walking by
+  // The road in front. Everybody who lives around the building is in ui-3d-toys.js
   // Two cars that really drive: tap one and it honks, hops and races off; pick one up and
   // drop or throw it anywhere. It lands, bounces and jumps back to the road by itself.
   // Positions are measured from the street: x along the road, z towards you, y up.
-  var cars = [0, 1].map(function (i) { return { i: i, way: i ? -1 : 1, x: i ? 0.4 : -2, y: 0, z: 2.32 + (i ? -0.26 : 0.26), vx: 0, vy: 0, vz: 0, a: i ? PI : 0, roll: 0, rollTo: 0, tip: 0, big: 1, boost: 0, rest: 0, taps: 0, held: null, jump: null }; });
+  var cars = [0, 1].map(function (i) { return { i: i, way: i ? -1 : 1, x: i ? 0.4 : -2, y: 0, z: 2.32 + (i ? -0.26 : 0.26), vx: 0, vy: 0, vz: 0, a: i ? PI : 0, roll: 0, rollTo: 0, tip: 0, big: 1, boost: 0, rest: 0, taps: 0, held: null, jump: null, wind: null, stuck: 0, car: true, mood: 'calm', mt: 0, seed: i * 2.3, look: [0, 0], deck: {}, tall: 0.36, z0: 1, off: [0, 0, 0], h: 0.14, r: 0.2, shake: 0 }; });
+  var toys = null;                                        // everybody else who lives here (ui-3d-toys.js)
   // How high something lies at this spot: a roof, the open floor, the pavement or the road. Very low: nothing there
   var raised = [0, 0, 0];                                 // how far the floors are lifted apart right now
   function landing(v, x, z) {
     var g = site(v), at = v.on ? +v.floor : 0, wx = x + g.x, wz = z + g.front;
     for (var f = at ? at - 1 : 2; f >= 0; f--) if (plan(v.floors[f]).slabs.some(function (r) { return Math.abs(wx - r.x) < r.w / 2 && Math.abs(wz - r.z) < r.d / 2; })) return at === f + 1 ? f * TALL + 0.13 : (f + 1) * TALL + (f === 2 ? 0.08 : 0) + raised[Math.min(f + 1, 2)] * (f + 1);
     if (Math.abs(x) <= g.w + 0.5 && z > 1.78 && z < 3.1) return -0.02;
+    if ((Math.abs(x) <= g.w + 0.5 && z >= 3.1 && z < 3.74) || (Math.abs(x) <= g.w && wz <= g.z - g.d && wz > g.z - g.d - 1.72)) return 0;       // the lawn and the garden
     return Math.abs(x) <= g.w && Math.abs(wz - g.z) <= g.d ? 0 : -99;
   }
   function onRoad(c, L) { return Math.abs(c.x) < L && Math.abs(c.z - 2.32) < 0.5; }
@@ -347,6 +351,10 @@
     var e = function (k) { return 1 - Math.exp(-k * dt); }, under, k;
     c.roll += (c.rollTo - c.roll) * e(7); c.boost *= Math.exp(-0.9 * dt);
     c.big += ((c.held ? 1.25 : 1) * clamp(L / 3.4, 1, 1.5) - c.big) * e(10);       // larger beside a larger building, so they stay easy to catch
+    if (c.wind) {                                         // pulled back like a wind-up toy
+      c.x += (clamp(c.wind.x - c.way * c.wind.pull, 0.25 - L, L - 0.25) - c.x) * e(14); c.tip += (c.wind.pull * 0.1 - c.tip) * e(8); c.vx = 0;
+      return;
+    }
     if (c.held) {
       var ox = c.x, oz = c.z;
       c.x += (c.held[0] - c.x) * e(16); c.y += (c.held[1] + 0.3 - c.y) * e(14); c.z += (c.held[2] - c.z) * e(16);
@@ -366,7 +374,7 @@
     under = landing(v, c.x, c.z);
     var down = c.y <= under + 0.004 && c.vy <= 0, road = down && onRoad(c, L);
     if (road) {
-      var other = cars[1 - c.i], gap = (other.x - c.x) * c.way, stuck = !other.held && !other.jump && other.y < 0.3 && Math.abs(other.z - c.z) < 0.22 && gap > 0 && gap < 0.75 * c.big;
+      var other = cars[1 - c.i], gap = (other.x - c.x) * c.way, stuck = !other.held && !other.jump && other.y < 0.3 && Math.abs(other.z - c.z) < 0.22 && gap > 0 && gap < 0.75 * c.big || !!(toys && toys.inWay(c)); c.stuck = stuck ? c.stuck + dt : 0;
       var want = stuck ? 0 : c.way * (0.49 + c.i * 0.1) * (1 + c.boost);
       c.vx += (want - c.vx) * e(4); c.vz = 0; c.z += (2.32 + c.way * 0.26 - c.z) * e(4);
       c.a = turnTo(c.a, c.way > 0 ? 0 : PI, e(6)); c.tip += (c.boost * 0.035 - c.tip) * e(8); c.rest = 0;
@@ -384,15 +392,45 @@
     }
     c.vy -= 7 * dt; c.y += c.vy * dt;
     if (c.y < under && c.y > under - 0.9) {
-      if (c.vy < -0.7) { c.vy *= -0.42; if (onRoad(c, L)) c.way = c.z < 2.32 ? -1 : 1; } else c.vy = 0;
+      if (c.vy < -0.7) { if (c.vy < -2.9) { c.mood = 'dizzy'; c.mt = 2; } c.vy *= -0.42; if (onRoad(c, L)) c.way = c.z < 2.32 ? -1 : 1; } else c.vy = 0;
       c.y = under;
     }
     if (c.y < -4) { c.x = (Math.random() - 0.5) * L; c.z = 2.32 + c.way * 0.26; c.y = 3.4; c.vx = c.vz = c.vy = 0; c.rollTo += TAU; }      // fell off the edge: drops back in from above
   }
+  var CAR_SAY = [
+    ['Beep beep!|Hop in!|Race you!|Vroom|Where to, boss?|Full tank, full heart', 'Too easy!|Higher!|I was born for this|Best seat in town', 'Wooohooo!|Catch me!|Speeeed!', 'Wind me up!|More! MORE!|Ready when you are', 'Honk honk!|Any day now|Green light, friend'],
+    ['Honk?|Oh! Hello|Seatbelts, please|Beep… sorry|Drive safely|I had a wash today', 'Put me down!|I am afraid of heights|My wheels!|Is this legal?', 'Aaaaah!|Too fast!|Brakes! BRAKES!', 'Oh no oh no|Do not let go|My springs!|I regret this', 'Take your time, really|Hello? Anybody?|Excuse me, small one']
+  ];
+  function carLine(c, n) { if (toys) toys.say(c, toys.from(c, n, CAR_SAY[c.i][n])); }
+  function carFeel(c, dt) {                               // blue is brave, green is nervous
+    if (!toys) return;
+    var t = explore.t, fast = Math.hypot(c.vx, c.vz), f = toys.focus, e = 1 - Math.exp(-8 * dt); c.mt -= dt;
+    if (c.wind) { c.mood = c.wind.pull > 1.05 ? 'strain' : c.wind.pull > 0.5 ? 'scared' : 'wow'; c.mt = 0.1; }
+    else if (c.held) {
+      var turn = c.was !== undefined && c.was * c.vx < -0.3 ? 1 : 0; c.was = c.vx; c.shake = c.shake * Math.exp(-1.1 * dt) + turn; c.still = fast < 0.25 ? (c.still || 0) + dt : 0;
+      if (c.shake > 3) { toys.find('dizzy'); c.mood = 'dizzy'; c.mt = 2; }
+      else if (c.mt <= 0 || c.mood !== 'dizzy') { c.mood = fast > 2.4 ? (c.i ? 'scared' : 'happy') : c.still > 4 ? (c.i ? 'sad' : 'cool') : c.i ? 'scared' : 'wow'; c.mt = 0.1; }
+    } else if (c.jump || c.y > 0.5) {
+      if (c.mood !== 'dizzy') { c.mood = c.jump ? 'happy' : 'wow'; c.mt = 0.3; }
+      if (!c.jump && c.y > 2.2 && c.vy === 0) toys.find('carroof');
+    } else if (c.boost > 2.4) { c.mood = c.i ? 'scared' : 'happy'; c.mt = 0.3; }
+    else if (c.stuck > 1.2) { if (c.mood !== 'mad') carLine(c, 4); c.mood = 'mad'; c.mt = 0.4; }
+    else if (c.mt <= 0) c.mood = 'calm';
+    if (f && f !== c) { c.look[0] += (clamp((f.x - c.x) * 0.8, -1, 1) - c.look[0]) * e; c.look[1] += (clamp((f.y - c.y) * 0.6 - (f.z - c.z) * 0.3, -1, 1) - c.look[1]) * e; }
+    else { c.look[0] += (c.way * 0.7 - c.look[0]) * e; c.look[1] += (sin(t * 0.6 + c.i) * 0.3 - c.look[1]) * e; }
+    c.clean = Math.max(0, (c.clean || 0) - dt); if (c.clean > 0 && Math.random() < dt * 5) toys.burst('star', c.x, c.y + 0.3, c.z, 1, 0.4);
+    toys.pressKeys(c);
+    if (toys.party > 0 && c.vy === 0 && c.y < 0.1 && !c.held && !c.wind && Math.random() < dt * 2) c.vy = 1.1;
+  }
   function drawCar(c, L) {
-    var ends = onRoad(c, L) && !c.held && !c.jump ? smooth((L - 0.1 - Math.abs(c.x)) / 0.6) : 1, k, b = c.boost > 0.4 || c.held;
-    push(); move(c.x, c.y, c.z); size(Math.max(0.001, ends * c.big)); ry(c.a); move(0, 0.12, 0); rz(c.tip); rx(c.roll); move(0, -0.12, 0);
+    var ends = onRoad(c, L) && !c.held && !c.jump ? smooth((L - 0.1 - Math.abs(c.x)) / 0.6) : 1, k, b = c.boost > 0.4 || c.held || c.wind, rattle = c.wind ? Math.min(0.02, c.wind.pull * 0.014) * sin(explore.t * 70 + c.i) : 0;
+    push(); move(c.x, c.y, c.z + rattle); size(Math.max(0.001, ends * c.big)); ry(c.a); move(0, 0.12, 0); rz(c.tip); rx(c.roll); move(0, -0.12, 0);
     block(0, 0.12, 0, 0.25, 0.065, 0.125, c.i ? C.lime : C.cobalt, GLOSS, 0.05); block(-0.03, 0.22, 0, 0.14, 0.055, 0.105, C.white, GLOSS, 0.045); block(0.245, 0.12, 0, 0.012, 0.025, 0.09, C.sun, GLOW, 0.01);
+    if (toys) {                                           // eyes on the roof that always turn to you
+      push(); move(-0.02, 0.325, 0); ry(toys.cam - c.a);
+      for (k = -1; k <= 1; k += 2) { push(); move(k * 0.062, -0.028, -0.012); size(0.05); draw(shape.ball, c.i ? C.lime : C.cobalt, GLOSS); pop(); }
+      move(0, 0, 0.03); toys.face(c.mood, 0.052, 0.062, c.look, explore.t, { mute: true, seed: c.seed }); pop();
+    }
     if (b) block(-0.245, 0.12, 0, 0.012, 0.02, 0.09, C.pink, GLOW, 0.01);
     for (k = 0; k < 4; k++) { push(); move(k & 1 ? 0.14 : -0.14, 0.055, k & 2 ? 0.115 : -0.115); rx(PI / 2); size(0.055, 0.14, 0.055); draw(shape.coin, C.ink); pop(); }
     pop();
@@ -402,19 +440,15 @@
     }
   }
   function street(s) {
-    var t = s.t, i, k, g = site(rooms()), W = g.w, L = W + 0.5, n = Math.floor((L - 0.3) / 0.62);
+    var i, k, g = site(rooms()), W = g.w, L = W + 0.5, n = Math.floor((L - 0.3) / 0.62);
     push(); move(g.x, 0, g.front);
     block(0, -0.05, g.z - g.front + 0.02, W, 0.05, g.d, C.rust);       // pavement around the building
     block(0, -0.07, 2.32, L, 0.04, 0.54, ROAD, MATTE, 0.03); block(0, -0.05, 2.98, L, 0.05, 0.12, C.rust);
     for (i = -n; i <= n; i++) if (i) block(i * 0.62, -0.028, 2.32, 0.15, 0.004, 0.022, C.sun, MATTE, 0.003);
     for (i = -2; i <= 2; i++) block(0, -0.028, 2.32 + i * 0.2, 0.2, 0.004, 0.05, C.white, MATTE, 0.003);       // crossing
-    cars.forEach(function (c) { for (k = 0; k < 4; k++) drive(c, rooms(), s.dt / 4, L); drawCar(c, L); });
-    for (i = -1; i <= 1; i += 2) {
-      push(); move(i * (W - 1.1), 0, 1.68); block(0, 0.35, 0, 0.018, 0.35, 0.018, C.brown); move(0, 0.74, 0); size(0.07); draw(shape.ball, C.sun, GLOW); pop();
-      plant(i * (W - 0.16), 1.6, 0.9);
-      k = ((t * 0.12 / W * (i < 0 ? 1 : 0.8) + (i + 1) * 0.2) % 1 * 2 - 1) * (W - 0.2) * i;
-      person(k, 2.98 - (i > 0 ? 1.28 : 0), i < 0 ? C.sun : C.lime, t * 1.6 + i, 1);
-    }
+    if (toys) { toys.cam = -(s.look.yaw + s.yaw); toys.draw(s, rooms(), g); }
+    cars.forEach(function (c) { if (s.dt) { for (k = 0; k < 4; k++) drive(c, rooms(), s.dt / 4, L); carFeel(c, s.dt); } drawCar(c, L); });
+    for (i = -1; i <= 1; i += 2) plant(i * (W - 0.16), 1.6, 0.9);
     pop();
   }
   // Everybody in a room walks about in front of the beds; each has their own spot
@@ -525,22 +559,33 @@
     }
     pop();
   }
+  function tank() {                                       // where the water tank stands, for whoever lives in it
+    var g = site(rooms()), big = plan(rooms().floors[2]).big; if (big.w <= 1.3 || big.d <= 0.9) return null;
+    return { x: big.x - Math.min(1.2, big.w / 2 - 0.2) + 0.1 - g.x, z: big.z - Math.min(0.4, big.d / 2 - 0.2) - g.front, y: 3 * TALL + 0.3 + raised[2] * 3 };
+  }
+  function flagTop() { var g = site(rooms()), big = plan(rooms().floors[2]).big; return { x: big.x + Math.min(1.2, big.w / 2 - 0.2) - g.x, z: big.z + Math.min(0.4, big.d / 2 - 0.2) - g.front, y: 3 * TALL + 0.85 + raised[2] * 3 }; }
   // Where to look: the whole building, one floor, or one room
   function aimAt(s) {
     var v = rooms(), r = s.rect, at = v.on ? +v.floor : 0, e = 1 - Math.exp(-5 * s.dt), phone = s.w < 560, px = 4.49 / Math.max(1, s.h);
     var look = s.look || (s.look = { yaw: -0.5 }), room = v.room && s.cells && s.cells.filter(function (c) { return c.room.id === v.room; })[0];
     var b = v.on && r && r.w > 40 ? r : { x: s.w * (phone ? 0.52 : 0.6), y: s.h * 0.1, w: s.w * (phone ? 0.46 : 0.36), h: s.h * 0.8 };
-    var g = site(v), open = at && plan(v.floors[at - 1]), over = open ? Math.max(1, (open.x1 - open.x0) / 3.6, (open.z1 - open.z0) / 2.6) : Math.max(1, Math.hypot(g.w, g.d) / 2.98);       // a larger building needs a wider view
+    var g = site(v), open = at && plan(v.floors[at - 1]), over = open ? Math.max(1, (open.x1 - open.x0) / 3.6, (open.z1 - open.z0) / 2.6) : Math.max(1.06, Math.hypot(g.w, g.d) / 2.78);       // a larger building needs a wider view
     var mx = open ? (open.x0 + open.x1) / 2 : 0, mz = open ? (open.z0 + open.z1) / 2 : 0;
     var want = at ? { x: room ? mx + (room.x - mx) * 0.7 : mx, y: (at - 1) * TALL + 0.15, z: room ? mz + (room.z - mz) * 0.5 : mz, tilt: 0.86, fit: Math.min(b.w / 4.4, b.h / 4) * px * (room ? 1.3 : 1) / over }
       : { x: g.x, y: 1.2, z: g.z + 0.35, tilt: 0.38, fit: Math.min(b.w / 5, b.h / 4.7) * px / over };
+    if ((at || v.planning) && s.close && s.leave) s.leave();
+    if (s.close) {                                        // down among the neighbours: dragging walks along
+      var yard = s.close === 'garden', wide = Math.max(0, g.w - 1.2); s.walk = clamp(s.walk || 0, -wide, wide);
+      want.x = g.x + s.walk; want.y = 0.42; want.z = yard ? g.z - g.d - 0.8 : g.front + 2.5; want.tilt = 0.44; want.fit = Math.min(b.w / 2.3, b.h / 2.2) * px;
+    }
     if (v.planning) want.fit = 0;                         // makes way for the drawing board
     want.cx = (b.x + b.w / 2) / s.w * 2 - 1; want.cy = 1 - (b.y + b.h / 2) / s.h * 2;
     Object.keys(want).forEach(function (k) { look[k] = look[k] === undefined || s.born < 0 ? want[k] : look[k] + (want[k] - look[k]) * e; });
+    if (s.close) { var face = yard ? PI : 0; look.yaw += s.yaw; s.yaw = s.vel = 0; look.yaw += Math.atan2(sin(face - look.yaw), cos(face - look.yaw)) * e; s.mode = at; return look; }
     if (at) {                                             // an open floor faces you and only sways
       if (s.mode !== at) { look.yaw = Math.atan2(sin(look.yaw + s.yaw), cos(look.yaw + s.yaw)); s.yaw = s.vel = 0; }
       look.yaw += (sin(s.t * 0.6) * 0.07 - 0.3 - look.yaw) * e;
-    } else if (!s.over && !grab) look.yaw += s.dt * 0.22;          // the whole building turns slowly
+    } else if (!s.over && !grab && !(toys && toys.focus)) look.yaw += s.dt * 0.22;          // the whole building turns slowly
     s.mode = at;
     return look;
   }
@@ -551,15 +596,27 @@
   // ground, grass and hill colours of the town, by page
   var TOWN = { dashboard: ['b8f15f', '8fd032', '6fb32a'], grid: ['2f54ff', '5f7bff', '3d5cf0'], rents: ['3fd8c6', '26c2b0', '17a594'], tenants: ['ff6b3a', 'ff8a5e', 'e0521f'], hotel: ['ff9fc6', 'fb85b4', 'e8629a'], governance: ['ffd034', 'f3bb0c', 'dd9f00'] };
   Object.keys(TOWN).forEach(function (k) { TOWN[k] = TOWN[k].map(rgb); });
+  // The models on the other pages have feelings too
+  function moodOf(s) {
+    var v = Math.abs(s.vel), aim = s.aim.join();
+    if (aim !== s.aimed) { s.aimed = aim; s.seen = s.t; }
+    if (v > 11) { s.giddy = s.t + 2.4; if (v > 15 && toys) toys.find('coin'); }
+    if (s.giddy > s.t) return 'dizzy';
+    if (s.tugging) return Math.abs(s.tug || 0) > 0.28 ? 'strain' : 'wow';
+    if (s.tap < 1.9) return ['wow', 'happy', 'love', 'cool', 'mad'][(s.pokes || 0) % 5];
+    return v > 2.5 ? 'wow' : s.t - (s.seen || 0) > 25 ? 'sleepy' : 'calm';
+  }
+  function gaze(s) { return [s.aim[0], -s.aim[1]]; }
+  function smile(s, r, gap, z, o) { if (!toys) return; push(); upright(); move(0, 0, z); toys.face(moodOf(s), r, gap, gaze(s), s.t, o); pop(); }
   var SCENES = {
     dashboard: { field: C.lime, tilt: 0.2, floor: -1.75, bits: [C.limeD, C.white, C.sun], draw: function (s) {
       var t = s.t, k = 1 + 0.12 * Math.exp(-s.tap * 3) * sin(s.tap * 16), fast = 5 * Math.exp(-s.tap * 1.4);
       s.extra = (s.extra || 0) + fast * s.dt;
       var a = t * 0.55 + s.extra;
       size(k);
-      push(); rx(a * 0.9); ry(0.5); draw(shape.ring1, C.green, GLOSS); push(); move(1.42, 0, 0); size(0.15); draw(shape.ball, C.tang); pop(); pop();
-      push(); ry(a * 1.15); rx(0.7); draw(shape.ring2, C.white, GLOSS); push(); move(0, 1.1, 0); size(0.14); draw(shape.ball, C.cobalt); pop(); pop();
-      push(); rx(-a * 1.4 + 0.8); rz(0.6); draw(shape.ring3, C.limeD, GLOSS); push(); move(-0.8, 0, 0); size(0.12); draw(shape.ball, C.rose); pop(); pop();
+      push(); rx(a * 0.9); ry(0.5); draw(shape.ring1, C.green, GLOSS); push(); move(1.42, 0, 0); size(0.21); draw(shape.ball, C.tang); smile(s, 0.27, 0.36, 0.95, { seed: 1 }); pop(); pop();
+      push(); ry(a * 1.15); rx(0.7); draw(shape.ring2, C.white, GLOSS); push(); move(0, 1.1, 0); size(0.2); draw(shape.ball, C.cobalt); smile(s, 0.27, 0.36, 0.95, { seed: 2, col: C.white }); pop(); pop();
+      push(); rx(-a * 1.4 + 0.8); rz(0.6); draw(shape.ring3, C.limeD, GLOSS); push(); move(-0.8, 0, 0); size(0.17); draw(shape.ball, C.rose); smile(s, 0.27, 0.36, 0.95, { seed: 3 }); pop(); pop();
       ry(a * 1.8); rz(0.2); rx(PI / 2); goldCoin(0.5);
     } },
 
@@ -572,6 +629,7 @@
       }
       push(); move(0, 1.2, 0); draw(box(1.62, 0.1, 0.16, 0.09), C.white); move(0, -2.4, 0); draw(box(1.62, 0.1, 0.16, 0.09), C.white); pop();
       push(); move(-1.55, 0, 0); draw(box(0.1, 1.3, 0.16, 0.09), C.white); move(3.1, 0, 0); draw(box(0.1, 1.3, 0.16, 0.09), C.white); pop();
+      if (toys) { push(); move(0, 1.3, 0.17); toys.face(moodOf(s), 0.12, 0.17, gaze(s), s.t, { mute: true }); pop(); }
       for (var r = 0; r < rods; r++) {
         var y = 0.88 - r * 0.44;
         push(); move(0, y, 0); rz(PI / 2); size(1, 1.5, 1); draw(shape.rod, C.sky, METAL); pop();
@@ -589,7 +647,7 @@
 
     hotel: { field: C.rose, tilt: 0.1, floor: -1.65, sway: 0.42, bits: [C.cream, C.white, C.moon], draw: function (s) {
       var t = s.t;
-      push(); move(-0.1, 0.1 + sin(t * 0.9) * 0.07, 0); rz(0.35 + sin(t * 0.7) * 0.09 + 0.5 * Math.exp(-s.tap * 2.2) * sin(s.tap * 9)); size(1.22); draw(shape.moon, C.moon, [0.55, 0, 0.06, 0]); pop();
+      push(); move(-0.1, 0.1 + sin(t * 0.9) * 0.07, 0); rz(0.35 + sin(t * 0.7) * 0.09 + 0.5 * Math.exp(-s.tap * 2.2) * sin(s.tap * 9)); size(1.22); draw(shape.moon, C.moon, [0.55, 0, 0.06, 0]); push(); move(-0.86, 0.04, 0); smile(s, 0.1, 0.14, 0.52, { seed: 1 }); pop(); pop();
       [[0.55, 0.75, 0.2, 0.3, C.white], [1.25, 0.15, -0.5, 0.2, C.sun], [0.2, 0.05, 0.35, 0.17, C.pink], [-1.55, 0.95, -0.4, 0.2, C.white], [1.05, 1.25, -0.6, 0.15, C.moon]].forEach(function (a, i) {
         push(); move(a[0], a[1] + sin(t * 1.3 + i * 1.7) * 0.1, a[2]); ry(t * (0.8 + i * 0.13) + 4 * smooth(s.tap / 1.2) * PI); rz(sin(t + i) * 0.25); size(a[3] * (1 + 0.14 * sin(t * 2.6 + i * 2))); draw(shape.star, a[4], [0.2, 0, 0.12, 0]); pop();
       });
@@ -598,6 +656,7 @@
       push(); move(0.82, -1.18, 0.75); rz(shake);
       push(); size(0.6, 0.22, 0.6); draw(shape.button, C.wine); pop();
       push(); move(0, 0.07, 0); size(0.5, 0.44, 0.5); draw(shape.dome, C.gold, METAL); pop();
+      push(); move(0, 0.27, 0); smile(s, 0.075, 0.12, 0.48, { seed: 4 }); pop();
       push(); move(0, 0.56 - hit * 0.07, 0); size(0.1, 0.16, 0.1); draw(shape.button, C.wine); pop();
       for (var i = 0; i < 2; i++) { var e = d - i * 0.22; if (e > 0.02 && e < 0.9) { push(); move(0, 0.35, 0); rx(PI / 2); size(0.5 + e * 0.95, 0.5 + e * 0.95, 1.1 * (1 - e / 0.9)); draw(shape.wave, C.white, GLOW, true); pop(); } }
       pop();
@@ -606,7 +665,9 @@
     governance: { field: C.sun, tilt: 0.14, floor: -1.5, sway: 0.62, bits: [C.cream, C.white, C.lime], draw: function (s) {
       var t = s.t, open = 0.5 + 0.5 * sin(t * 0.75 - 0.6), kick = Math.exp(-s.tap * 2) * sin(s.tap * 8) * 0.5;
       [[shape.arch1, C.ink], [shape.arch2, C.tang], [shape.arch3, C.white], [shape.arch4, C.cobalt]].forEach(function (a, i) {
-        push(); move(0, -0.2 + 0.07 * sin(t * 1.4 - i * 0.8), (i - 1.5) * (0.14 + 0.4 * open + kick)); draw(a[0], a[1]); pop();
+        push(); move(0, -0.2 + 0.07 * sin(t * 1.4 - i * 0.8), (i - 1.5) * (0.14 + 0.4 * open + kick)); draw(a[0], a[1]);
+        if (toys) { move(0, [1.2, 0.9, 0.62, 0.37][i], 0.2); toys.face(i === Math.floor(t / 3) % 4 && moodOf(s) === 'calm' ? 'happy' : moodOf(s), 0.085 - i * 0.008, 0.12 - i * 0.014, gaze(s), t, { mute: true, seed: i * 1.3 }); }
+        pop();
       });
       push(); move(0, 0.05 + sin(t * 1.4) * 0.12, 1.15 * open + 0.35 + kick); ry(t * 1.5); rx(PI / 2); goldCoin(0.24); pop();
       push(); move(0, -1.45, 0); draw(box(1.5, 0.05, 1.1, 0.04), C.amber, MATTE); pop();
@@ -619,7 +680,7 @@
       [[C.sun, -0.52, 0.95], [C.tang, 0.04, 1.12], [C.cobalt, 0.56, 0.9]].forEach(function (k, i) {
         push(); move(k[1] * 0.35, 0.36, (i - 1) * 0.2); size(k[2]);
         rz(k[1] * 0.75 + sin(t * 1.5 + i * 1.3) * 0.1 + jingle * (i - 1.4)); ry(sin(t * 0.9 + i * 2) * 0.55 + jingle);
-        push(); move(0, -0.34, 0); size(0.46); draw(shape.ring3, k[0]); draw(shape.ring3, k[0]); pop();
+        push(); move(0, -0.34, 0); size(0.46); draw(shape.ring3, k[0]); size(0.72); draw(shape.ball, C.white); smile(s, 0.24, 0.33, 0.95, { seed: i * 2 }); pop();
         push(); move(0, -1.2, 0); draw(box(0.085, 0.52, 0.07, 0.05), k[0]); pop();
         push(); move(0.15, -1.6, 0); draw(box(0.15, 0.06, 0.06, 0.04), k[0]); move(-0.03, 0.22, 0); draw(box(0.12, 0.06, 0.06, 0.04), k[0]); pop();
         pop();
@@ -637,11 +698,11 @@
       push(); move(4.9, -1.45, -1.7); size(4.4, 2.8, 1.5); draw(shape.ball, tone[2], MATTE); pop();
       push(); move(0, 0.001, 1.0); draw(box(11, 0.02, 0.3, 0.018), C.cream, MATTE); pop();                    // road
       // sky: sun by day, moon by night, and clouds
-      push(); move(-wide * 0.42, 2.75 + sin(t * 0.5) * 0.08, -2.2); if (dark) { rz(0.4); size(0.52); draw(shape.moon, C.moon, [0.5, 0, 0.35, 0], true); } else { ry(t * 0.4); size(0.5); draw(shape.ball, C.sun, GLOW, true); } pop();
+      push(); move(-wide * 0.42, 2.75 + sin(t * 0.5) * 0.08, -2.2); if (dark) { rz(0.4); size(0.52); draw(shape.moon, C.moon, [0.5, 0, 0.35, 0], true); } else { size(0.5); draw(shape.ball, C.sun, GLOW, true); smile(s, 0.17, 0.26, 0.97); } pop();
       for (i = 0; i < 4; i++) {
         var cx = ((i * 0.27 + t * 0.011 * (1 + i * 0.22)) % 1) * wide * 2.5 - wide * 1.25;
         push(); move(cx, 2.35 + (i % 3) * 0.34, -1.9); size(0.8 + (i % 2) * 0.25);
-        [[0, 0, 0.26], [0.27, -0.04, 0.19], [-0.27, -0.05, 0.2], [0.08, 0.14, 0.2]].forEach(function (c) { push(); move(c[0], c[1], 0); size(c[2], c[2] * 0.8, c[2]); draw(shape.ball, dark ? C.sky : C.white, MATTE, true); pop(); }); pop();
+        [[0, 0, 0.26], [0.27, -0.04, 0.19], [-0.27, -0.05, 0.2], [0.08, 0.14, 0.2]].forEach(function (c) { push(); move(c[0], c[1], 0); size(c[2], c[2] * 0.8, c[2]); draw(shape.ball, dark ? C.sky : C.white, MATTE, true); pop(); }); smile(s, 0.045, 0.07, 0.27, { seed: i * 1.9 }); pop();
       }
       // the church, with a bell that swings
       push(); move(-1.55, hop * 0.3, 0); ry(0.32 + sin(t * 0.4) * 0.06);
@@ -691,6 +752,7 @@
       size(0.86); move(0, -0.42, 0);
       for (var i = 0; i < 4; i++) { push(); move(sin(i * 2.4) * 0.1, -0.95 + i * 0.36, cos(i * 1.9) * 0.1); ry(i); goldCoin(1); pop(); }
       push(); move(0, 0.5 + up * 0.85, 0); rx(d < 1.1 ? smooth(d / 1.1) * TAU : 0); goldCoin(1); pop();
+      push(); move(0, 0.86 + up * 0.85, 0); smile(s, 0.2, 0.26, 0.5); pop();
     } },
     house: { field: C.sky, tilt: 0.28, small: true, turn: 0.7, draw: function (s) {
       var hop = Math.abs(sin(clamp(s.tap < 2 ? s.tap * 3 : ((s.t + 2) % 5) * 3, 0, PI))) * 0.25;
@@ -701,7 +763,7 @@
         push(); ry(d > 0 ? 0 : PI); move(0, 0, 0.75);
         push(); move(0.3, -0.2, 0); draw(box(0.19, 0.4, 0.04, 0.04), C.tang); pop();
         push(); move(-0.35, 0.05, 0); draw(box(0.22, 0.22, 0.04, 0.04), C.sun, [0.2, 0, 0.35 + 0.3 * sin(s.t * 2), 0]); pop();
-        push(); move(0, 0.72, -0.12); draw(box(0.45, 0.22, 0.08, 0.05), C.white, MATTE); pop();
+        push(); move(0, 0.72, -0.12); draw(box(0.45, 0.22, 0.08, 0.05), C.white, MATTE); if (toys) { move(0, 0.08, 0.09); toys.face(moodOf(s), 0.1, 0.14, gaze(s), s.t, { drop: 1.6 }); } pop();
         pop();
       }
       push(); move(0.5, 1.15, -0.35); draw(box(0.13, 0.34, 0.13, 0.04), C.pink); pop();
@@ -715,6 +777,7 @@
         var y = 0.8 - i * 0.36, long = [0.42, 0.3, 0.46, 0.34, 0.25][i] * (0.35 + 0.65 * smooth(((t * 0.5 - i * 0.12) % 2.6 + 2.6) % 2.6 * 1.6));
         push(); move(-0.46 + long, y, 0.16 * sin(y * 2.4) + 0.05); rx(-0.34 * cos(y * 2.4)); draw(box(1, 0.06, 0.03, 0.03), i === 4 ? C.tang : C.brown); var m = list[list.length - 1].M; m[0] *= long; m[1] *= long; m[2] *= long; pop();
       }
+      if (toys) { push(); move(-0.1, -0.86, 0.16 * sin(-0.86 * 2.4) + 0.06); toys.face(moodOf(s), 0.11, 0.17, gaze(s), t); pop(); }
       push(); move(0.62, -0.75 - 0.14 * Math.abs(sin(t * 2.2)), 0.55); ry(sin(t) * 0.5); push(); move(0, 0.18, 0); draw(box(0.11, 0.34, 0.11, 0.06), C.tang); pop();
       for (var d = -1; d <= 1; d += 2) { push(); move(d * 0.14, -0.08, 0); rz(-d * 0.78); draw(box(0.1, 0.28, 0.11, 0.06), C.tang); pop(); }
       pop();
@@ -745,17 +808,21 @@
     var name = pane.id.replace('view-', ''), band = pane.querySelector('.band');
     if (!band || !SCENES[name]) return;
     var s = heads[pane.id] = stage(name, band, canvas), drag = null;
-    band.addEventListener('pointerdown', function (e) { if (!e.target.closest('button, select, input, label, a, .bx-plan, .bx-card')) { drag = { x: e.clientX, far: 0 }; s.far = 0; } });
+    band.addEventListener('pointerdown', function (e) { if (!e.target.closest('button, select, input, label, a, .bx-plan, .bx-card')) { drag = { x: e.clientX, from: e.clientX, far: 0 }; s.far = 0; s.tugging = !s.def.explore; } });
     window.addEventListener('pointermove', function (e) {
       if (!drag) return;
       var dx = e.clientX - drag.x; drag.x = e.clientX; drag.far += Math.abs(dx); s.far = drag.far;
-      s.yaw += dx * 0.011; s.vel = dx * 0.6;
+      if (s.close) { s.walk = (s.walk || 0) - dx / (s.ray.k / 8.98 * s.h) * (s.close === 'garden' ? -1 : 1); return; }
+      s.yaw += dx * 0.011; s.vel = dx * 0.6; s.tugTo = clamp((e.clientX - drag.from) / 420, -1, 1);
     }, { passive: true });
-    ['pointerup', 'pointercancel'].forEach(function (n) { window.addEventListener(n, function () { drag = null; }); });
+    ['pointerup', 'pointercancel'].forEach(function (n) { window.addEventListener(n, function () { if (drag) { s.tugging = false; s.tugTo = 0; } drag = null; }); });
     band.addEventListener('pointermove', function (e) { var r = band.getBoundingClientRect(); s.aim = [(e.clientX - r.left) / r.width * 2 - 1, (e.clientY - r.top) / r.height * 2 - 1]; }, { passive: true });
     band.addEventListener('pointerleave', function () { s.aim = [0, 0]; });
     band.addEventListener('click', function (e) {
       if (e.target.closest('button, select, input, label, a, .bx-plan, .bx-card')) return;
+      if (toys) toys.touched = performance.now();
+      var at = band.getBoundingClientRect();
+      if ((s.far || 0) < 9 && popBit(s, e.clientX - at.left, e.clientY - at.top)) return;
       if (s.def.explore && rooms().on) {                  // a drag turns the building, a tap opens what is under it
         if (s.far > 8) return;
         var r = band.getBoundingClientRect(), h = hit(s, e.clientX - r.left, e.clientY - r.top);
@@ -775,8 +842,16 @@
     card.addEventListener('click', function () { poke(s); s.vel += 9; });
   });
   var town = document.getElementById('world');
-  if (town) { var townStage = stage('world', town, town.querySelector('canvas')); town.addEventListener('click', function () { poke(townStage); }); }
-  function poke(s) { s.tap = 0; s.tapped = true; }
+  if (town) { var townStage = stage('world', town, town.querySelector('canvas')); town.addEventListener('click', function () { if (toys) { toys.touched = performance.now(); toys.find('town'); } poke(townStage); }); }
+  function poke(s) { s.tap = 0; s.tapped = true; s.pokes = (s.pokes || 0) + 1; }
+  var popped = 0;
+  function popBit(s, x, y) {                              // the little drifting shapes burst when tapped
+    var b = s.bits.filter(function (b) { return !(b.pop < 3) && Math.hypot(b.sx - x, b.sy - y) < b.sr + 12; })[0];
+    if (!b) return false;
+    b.pop = 0; popped++;
+    if (toys) { toys.tone([[500 + popped % 10 * 90, 1100 + popped % 10 * 90]], 'sine', 0.09); if (popped === 10) toys.find('pop'); }
+    return true;
+  }
   root.classList.add('has-3d');
 
   window.addEventListener('cl:view', function (e) {
@@ -814,13 +889,20 @@
       size(big); ry(look.yaw + s.yaw + (1 - Math.min(1, grow)) * 3); move(-look.x, -look.y, -look.z);
       s.ray = { M: M.slice(), k: big, eye: eye, c: c, n: n, half: half, asp: asp, cx: cx, cy: cy, VP: VP };
       push(); move(0, -0.1, 0); ground = M; pop();
-    } else { size(Math.max(0.001, fit * grow)); move(0, d.small ? 0 : sin(s.t * 0.8) * 0.04, 0); ry(sway + s.yaw + s.lean[0] * 0.35 + (1 - Math.min(1, grow)) * 3); }
+    } else {
+      var td = Math.min(0.03, s.dt); s.tugV = (s.tugV || 0) + (((s.tugTo || 0) * 0.6 - (s.tug || 0)) * 110 - (s.tugV || 0) * 7) * td; s.tug = (s.tug || 0) + s.tugV * td;
+      move(s.tug, 0, 0); skew(-s.tug * 0.5, 0); size(Math.max(0.001, fit * grow)); move(0, d.small ? 0 : sin(s.t * 0.8) * 0.04, 0); ry(sway + s.yaw + s.lean[0] * 0.35 + (1 - Math.min(1, grow)) * 3); }
     d.draw(s); pop();
     var solid = list.length, wide = half * dist * asp;
     s.bits.forEach(function (b, i) {                      // little shapes drifting across the whole header
       var x = ((b.x + s.t * 0.012 * b.v) % 1) * 2 - 1, up = ((b.y + s.t * 0.018 * b.v) % 1) * 2 - 1, z = -1.5 - b.z * 2.5;
-      push(); move((x - cx) * wide * 1.15 + s.lean[0] * (b.z - 0.6) * 0.5, (up * 1.15 - cy) * half * dist * 1.1 + sin(s.t * b.v + b.a) * 0.08, z);
-      rx(s.t * b.v * 0.7 + b.a); ry(s.t * b.v * 0.5); size(b.s * (phone ? 0.6 : 1) * (1 - 0.75 * smooth((0.15 - x) * 4) * smooth((up - 0.05) * 4)) * Math.max(0, Math.min(1, grow)) * (1 + 0.6 * Math.exp(-s.tap * 3) * sin(s.tap * 12 - i))); draw(b.m, b.c, GLOSS, true); pop();
+      var ax = (s.aim[0] + 1) / 2 * s.w - (b.sx || 0), ay = (s.aim[1] + 1) / 2 * s.h - (b.sy || 0), al = Math.hypot(ax, ay) || 1, shy = s.aim[0] || s.aim[1] ? Math.max(0, 1 - al / 90) : 0, ease = Math.min(1, s.dt * 5);
+      b.ox = (b.ox || 0) + (-ax / al * shy * 0.35 - (b.ox || 0)) * ease; b.oy = (b.oy || 0) + (ay / al * shy * 0.35 - (b.oy || 0)) * ease;        // they shy away from the pointer
+      b.pop = (b.pop === undefined ? 9 : b.pop) + s.dt; var gone = b.pop < 0.18 ? 1 + b.pop * 6 : b.pop < 3 ? 0.001 : Math.min(1, (b.pop - 3) * 2 + 0.001);
+      push(); move(b.ox, b.oy, 0); move((x - cx) * wide * 1.15 + s.lean[0] * (b.z - 0.6) * 0.5, (up * 1.15 - cy) * half * dist * 1.1 + sin(s.t * b.v + b.a) * 0.08, z);
+      var bw = VP[3] * M[12] + VP[7] * M[13] + VP[11] * M[14] + VP[15];
+      b.sx = ((VP[0] * M[12] + VP[4] * M[13] + VP[8] * M[14] + VP[12]) / bw * 0.5 + 0.5) * s.w; b.sy = (0.5 - (VP[1] * M[12] + VP[5] * M[13] + VP[9] * M[14] + VP[13]) / bw * 0.5) * s.h; b.sr = b.s / (half * dist) * s.h / 2;
+      rx(s.t * b.v * 0.7 + b.a); ry(s.t * b.v * 0.5); size(gone * b.s * (phone ? 0.6 : 1) * (1 - 0.75 * smooth((0.15 - x) * 4) * smooth((up - 0.05) * 4)) * Math.max(0, Math.min(1, grow)) * (1 + 0.6 * Math.exp(-s.tap * 3) * sin(s.tap * 12 - i))); draw(b.m, b.c, GLOSS, true); pop();
     });
 
     function pass(prog, skip) {
@@ -881,7 +963,7 @@
     return { o: o, d: d };
   }
   function hit(s, px, py) {                               // what is under this point of the header?
-    var v = rooms(), r = v.on && !v.planning ? ray(s, px, py) : null;
+    var v = rooms(), r = v.on && !v.planning && !s.close ? ray(s, px, py) : null;
     if (!r) return null;
     var o = r.o, d = r.d;
     function slab(lo, hi) {
@@ -913,81 +995,171 @@
     }
     return p;
   }
-  function carAt(s, px, py, coarse) {
+  function middle(c) { var h = (c.h === undefined ? c.tall / 2 : c.h) * (c.z0 || 1), o = c.pin ? c.off : [0, 0, 0]; return [c.x + o[0], c.y + h + o[1], c.z + o[2]]; }
+  function thingAt(s, px, py, coarse) {                   // which car or character is under this point?
     var v = rooms(), r = v.on && !v.planning ? ray(s, px, py) : null, best = null;
     if (!r) return null;
-    var g = site(v), one = s.ray.k / (4.49 * 2) * s.h, wall = reach(s, px, py), far = coarse ? 30 : 8;
-    cars.forEach(function (c) {                           // how near the line through this point passes the middle of the car
-      var to = [c.x + g.x - r.o[0], c.y + 0.14 - r.o[1], c.z + g.front - r.o[2]], dd = r.d[0] * r.d[0] + r.d[1] * r.d[1] + r.d[2] * r.d[2], k = (to[0] * r.d[0] + to[1] * r.d[1] + to[2] * r.d[2]) / dd;
-      var off = Math.hypot(to[0] - r.d[0] * k, to[1] - r.d[1] * k, to[2] - r.d[2] * k);
-      if (off < Math.max(0.2 + far / one * 0.5, far / one) && (!best || off < best.off) && !(wall && (k - wall.k) * Math.sqrt(dd) > 0.6)) best = { off: off, car: c };
+    var g = site(v), one = s.ray.k / (4.49 * 2) * s.h, wall = reach(s, px, py), dd = r.d[0] * r.d[0] + r.d[1] * r.d[1] + r.d[2] * r.d[2];
+    cars.concat(toys ? toys.thing : []).forEach(function (c) {       // how near the line through this point passes the middle of it
+      if (c.none || c.gone || c.show < 0.6) return;
+      var m = middle(c), to = [m[0] + g.x - r.o[0], m[1] - r.o[1], m[2] + g.front - r.o[2]], k = (to[0] * r.d[0] + to[1] * r.d[1] + to[2] * r.d[2]) / dd;
+      var off = Math.hypot(to[0] - r.d[0] * k, to[1] - r.d[1] * k, to[2] - r.d[2] * k), wide = c.r * (c.z0 || 1) * c.big;
+      if (off < Math.max(wide, (coarse && !c.key ? 21 : 7) / one) && (!best || off / wide < best.off) && !(wall && (k - wall.k) * Math.sqrt(dd) > wide + 0.45)) best = { off: off / wide, it: c };
     });
-    return best && best.car;
+    return best && best.it;
   }
-  var sound = null;
-  function honk(c) {                                      // short and soft, and only ever after a tap
-    try {
-      var A = window.AudioContext || window.webkitAudioContext;
-      if (!A) return;
-      sound = sound || new A(); if (sound.state === 'suspended') sound.resume();
-      var now = sound.currentTime, out = sound.createGain(), soft = sound.createBiquadFilter();
-      soft.type = 'lowpass'; soft.frequency.value = 1500; out.connect(soft); soft.connect(sound.destination);
-      out.gain.setValueAtTime(0, now);
-      [0, 0.15].forEach(function (d) { out.gain.linearRampToValueAtTime(0.05, now + d + 0.015); out.gain.setValueAtTime(0.05, now + d + 0.08); out.gain.linearRampToValueAtTime(0, now + d + 0.12); });
-      (c.i ? [466, 587] : [349, 440]).forEach(function (f) { var o = sound.createOscillator(); o.type = 'square'; o.frequency.value = f; o.connect(out); o.start(now); o.stop(now + 0.3); });
-    } catch (x) {}
+  function pixels(x, y, z) {
+    var q = explore.ray, g = site(rooms()); if (!q) return null;
+    var m = mul(q.VP, q.M); x += g.x; z += g.front; var w = m[3] * x + m[7] * y + m[11] * z + m[15];
+    return [((m[0] * x + m[4] * y + m[8] * z + m[12]) / w * 0.5 + 0.5) * explore.w, (0.5 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w * 0.5) * explore.h];
   }
-  function bubble(text, x, y) {
+  function bubble(text, x, y, z) {                        // what somebody says
+    var p = pixels(x, y, z), old = explore.host.querySelectorAll('.bx-beep'), long = 1200 + Math.min(1600, text.length * 45);
+    if (!p || active !== explore || explore.born < 1 || p[1] < 30 || p[1] > explore.h - 10) return;
+    if (old.length > 4) old[0].remove();
     var b = document.createElement('span');
-    b.className = 'bx-beep'; b.textContent = text; b.setAttribute('aria-hidden', 'true'); b.style.left = x + 'px'; b.style.top = y + 'px';
-    explore.host.appendChild(b); setTimeout(function () { b.remove(); }, 900);
+    b.className = 'bx-beep'; b.textContent = text; b.setAttribute('aria-hidden', 'true'); explore.host.appendChild(b);
+    var half = b.offsetWidth / 2 + 8; b.style.left = clamp(p[0], half, explore.w - half) + 'px'; b.style.top = Math.max(46, p[1]) + 'px'; b.style.animationDuration = long + 'ms';
+    setTimeout(function () { b.remove(); }, long);
   }
-  var grab = null;                                        // the finger or mouse on a car: { car, pointer, x, y, moved }
-  function carEvent(e) { return !e.target.closest('button, select, input, label, a, .bx-plan, .bx-card'); }
+  toys = window.ClToys ? window.ClToys({
+    C: C, rgb: rgb, SKIN: SKIN, clamp: clamp, smooth: smooth, shape: shape, surface: surface, round: round, box: box, byHand: byHand, block: block, draw: draw, push: push, pop: pop, move: move, size: size, rx: rx, ry: ry, rz: rz, skew: skew,
+    MATTE: MATTE, GLOSS: GLOSS, METAL: METAL, GLOW: GLOW, cars: cars, landing: landing, say: bubble, tank: tank, flag: flagTop, found: foundOne,
+    roof: function () { var g = site(rooms()), b = plan(rooms().floors[2]).big; return { x: b.x - g.x, z: b.z - g.front, w: b.w, d: b.d }; }
+  }) : null;
+
+  // ── The list of secrets: only a game, kept on this device ──
+  var badge = null, note = null, noteTimer = 0;
+  function foundOne(name, n, all) {
+    if (badge) { badge.querySelector('b').textContent = n + '/' + all; badge.classList.remove('is-new'); void badge.offsetWidth; badge.classList.add('is-new'); }
+    if (!note) { note = document.createElement('div'); note.className = 'secret-note'; note.setAttribute('role', 'status'); document.body.appendChild(note); void note.offsetWidth; }
+    note.textContent = '';
+    var k = document.createElement('span'), w = document.createElement('b'); k.textContent = 'Secret ' + n + ' of ' + all; w.textContent = name; note.appendChild(k); note.appendChild(w);
+    note.classList.add('is-on'); clearTimeout(noteTimer); noteTimer = setTimeout(function () { note.classList.remove('is-on'); }, 3000);
+  }
+  if (toys) (function () {
+    var top = explore.host.querySelector('.band-top'), back = document.createElement('div');
+    badge = document.createElement('button'); badge.type = 'button'; badge.className = 'bx-secrets';
+    badge.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.9 6.600 7.100.7-5.400 4.700 1.600 7-6.200-3.700-6.200 3.700 1.600-7L2 9.300l7.100-.7z"/></svg><span>Secrets</span><b></b>';
+    badge.querySelector('b').textContent = toys.count() + '/' + toys.secrets.length;
+    var nav = document.createElement('div'), go = document.createElement('button'); nav.className = 'bx-visit'; go.type = 'button'; go.className = 'bx-secrets bx-closer';
+    function walkTo(to) { if ((explore.close || '') === to) return; explore.close = to; explore.walk = 0; label(); measure(explore); }
+    function label() { explore.host.classList.toggle('is-close', !!explore.close); go.textContent = explore.close === 'street' ? 'See the garden' : explore.close === 'garden' ? 'Step back' : 'Get closer'; }
+    go.addEventListener('click', function () {
+      if (!explore.close && +rooms().floor) choose({ floor: '', room: '' });
+      setTimeout(function () { walkTo(explore.close === 'street' ? 'garden' : explore.close ? '' : 'street'); }, 0);
+    });
+    explore.host.addEventListener('click', function (e) { if (e.target.closest('.bx-floor, [data-act]')) walkTo(''); });
+    explore.leave = function () { walkTo(''); };
+    label(); nav.appendChild(go); nav.appendChild(badge); top.appendChild(nav);
+    back.className = 'modal-backdrop'; back.id = 'modal-secrets';
+    back.innerHTML = '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-secrets-title"><div class="modal-header"><h3 class="modal-title" id="modal-secrets-title">Secrets</h3><button class="modal-close-btn" type="button" aria-label="Close">&times;</button></div><div class="modal-body"><p class="secret-lead"></p><button type="button" class="btn btn-quiet btn-sm secret-sound"></button><ul class="secret-list" data-lenis-prevent></ul></div></div>';
+    document.body.appendChild(back);
+    var sound = back.querySelector('.secret-sound'), list = back.querySelector('.secret-list');
+    function mute() { sound.textContent = toys.quiet() ? 'Turn sounds on' : 'Turn sounds off'; }
+    function shut() { back.classList.remove('active'); badge.focus({ preventScroll: true }); }
+    badge.addEventListener('click', function () {
+      var n = toys.count(), all = toys.secrets.length; mute(); list.textContent = '';
+      back.querySelector('.secret-lead').textContent = n === all ? 'You found every one of them. Wow.' : 'Tap, pull, throw, shake and cuddle everything around the building. ' + n + ' of ' + all + ' found on this device.';
+      toys.secrets.forEach(function (s) {
+        var li = document.createElement('li'), b = document.createElement('b'), p = document.createElement('span'), got = toys.found[s[0]];
+        if (got) li.className = 'is-found'; b.textContent = got ? s[1] : '???'; p.textContent = s[2]; li.appendChild(b); li.appendChild(p); list.appendChild(li);
+      });
+      back.classList.add('active'); back.querySelector('.modal-close-btn').focus({ preventScroll: true });
+    });
+    sound.addEventListener('click', function () { toys.quiet(!toys.quiet()); mute(); });
+    back.addEventListener('click', function (e) { if (e.target === back || e.target.closest('.modal-close-btn')) shut(); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && back.classList.contains('active')) shut(); });
+  })();
+
+  // ── Hands: tap, hold still to cuddle, drag to lift, bend or wind up ──
+  var grab = null;                                        // { it, pointer, x, y, at, mode: '' | lift | pull | wind, hug }
+  function freeSpot(e) { return !e.target.closest('button, select, input, label, a, .bx-plan, .bx-card'); }
   function spotOf(e) { var r = explore.host.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+  function buzz(n) { try { if (navigator.vibrate) navigator.vibrate(n); } catch (x) {} }
+  function cuddle(c) {
+    toys.touched = performance.now(); buzz([8, 40, 8]);
+    if (!c.car) { toys.hug(c); return; }
+    toys.find('hug'); c.mood = 'love'; c.mt = 3; toys.burst('heart', c.x, c.y + 0.35, c.z, 8, 0.4);
+    toys.say(c, toys.from(c, 'hug', c.i ? 'Oh! Thank you|I feel brave now|You are warm' : 'Polish me more|Right there, the hood|Best driver ever')); toys.tone([[200, 260], [260, 330]], 'triangle', 0.16);
+  }
   explore.host.addEventListener('pointerdown', function (e) {
-    if (grab || (e.pointerType === 'mouse' && e.button) || !carEvent(e)) return;
-    var p = spotOf(e), c = carAt(explore, p[0], p[1], e.pointerType !== 'mouse');
+    if (grab || (e.pointerType === 'mouse' && e.button) || !freeSpot(e)) return;
+    var p = spotOf(e), c = thingAt(explore, p[0], p[1], e.pointerType !== 'mouse');
     if (!c) return;
     e.stopImmediatePropagation();                         // the building stays still
-    grab = { car: c, pointer: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
-    explore.over = { car: c.i };
+    var g = grab = { it: c, pointer: e.pointerId, x: e.clientX, y: e.clientY, at: reach(explore, p[0], p[1]), mode: '', hug: false };
+    explore.over = { toy: c };
+    if (!toys) return;
+    toys.touched = performance.now(); toys.focus = null;
+    if (c.key) { toys.tap(c); buzz(6); } else setTimeout(function () { if (grab === g && !g.mode) { g.hug = true; cuddle(c); } }, 520);
   }, true);
-  explore.host.addEventListener('touchstart', function (e) { if (grab && e.cancelable) e.preventDefault(); }, { passive: false });      // a car is dragged, not the page
+  explore.host.addEventListener('touchstart', function (e) { if (grab && e.cancelable) e.preventDefault(); }, { passive: false });      // a friend is dragged, not the page
   window.addEventListener('pointermove', function (e) {
     if (!grab || e.pointerId !== grab.pointer) return;
-    if (!grab.moved) {
+    var c = grab.it, p = spotOf(e), g = site(rooms()), to, r;
+    if (c.key) { r = thingAt(explore, p[0], p[1]); if (r && r.key && r !== c) { grab.it = r; toys.tap(r); } return; }       // slide along the keys
+    to = reach(explore, p[0], p[1]);
+    if (!grab.mode) {
       if (Math.hypot(e.clientX - grab.x, e.clientY - grab.y) < 7) return;
-      grab.moved = true; grab.car.jump = null; explore.host.classList.add('is-carrying');
+      explore.host.classList.add('is-carrying');
       try { explore.host.setPointerCapture(e.pointerId); } catch (x) {}
+      var dx = to && grab.at ? (to.x - grab.at.x) * c.way : 0, dz = to && grab.at ? Math.abs(to.z - grab.at.z) : 9;
+      if (c.car && c.y < 0.1 && onRoad(c, g.w + 0.5) && dx < 0 && dz < -dx) { grab.mode = 'wind'; c.wind = { x: c.x, pull: 0 }; }
+      else { grab.mode = c.pin ? 'pull' : 'lift'; if (c.car) { c.jump = null; c.mt = 0; carLine(c, 1); } else toys.lift(c); }
     }
-    var p = spotOf(e), to = reach(explore, p[0], p[1]), g = site(rooms());
-    if (to) grab.car.held = [clamp(to.x, -g.w - 1.4, g.w + 1.4), to.y, clamp(to.z, g.z - g.front - g.d - 1, 4)];
+    if (toys) toys.focus = c;
+    if (grab.mode === 'wind') {
+      if (!to || Math.abs(to.z - grab.at.z) > 0.8 || to.y > 0.3) { c.wind = null; grab.mode = 'lift'; carLine(c, 1); }
+      else {
+        var d = Math.max(0, (grab.at.x - to.x) * c.way), was = c.wind.pull; c.wind.pull = 1.5 * (1 - Math.exp(-d / 1.1));
+        if (Math.floor(was * 6) !== Math.floor(c.wind.pull * 6)) { buzz(5); if (toys) { toys.touched = performance.now(); toys.tone([160 + c.wind.pull * 220], 'square', 0.04); } }
+        if (was < 0.5 && c.wind.pull >= 0.5) carLine(c, 3);
+        return;
+      }
+    }
+    if (grab.mode === 'pull') {                           // how far the finger is from where it stands, at the same distance from you
+      r = ray(explore, p[0], p[1]); if (!r) return;
+      var h = (c.h === undefined ? c.tall / 2 : c.h) * c.z0, b = [c.x + g.x, c.y + h, c.z + g.front], dd = 0, k = 0;
+      for (var i = 0; i < 3; i++) { dd += r.d[i] * r.d[i]; k += (b[i] - r.o[i]) * r.d[i]; }
+      c.pull = b.map(function (n, i) { return r.o[i] + r.d[i] * k / dd - n; });
+    } else if (to) c.held = [clamp(to.x, -g.w - 1.4, g.w + 1.4), to.y, clamp(to.z, g.z - g.front - g.d - 2.6, 4.6)];
   });
   ['pointerup', 'pointercancel'].forEach(function (n) {
     window.addEventListener(n, function (e) {
       if (!grab || e.pointerId !== grab.pointer) return;
-      var h = grab, c = h.car, p = spotOf(e); grab = null;
+      var h = grab, c = h.it; grab = null;
       explore.far = 99; explore.over = null;              // the click that follows does not open a floor
       explore.host.classList.remove('is-carrying');
-      if (h.moved) {                                      // let go: it flies on the way it was moving
+      if (toys) { toys.focus = null; toys.touched = performance.now(); }
+      if (h.mode === 'wind') {                            // let go: off it shoots
+        var pull = c.wind ? c.wind.pull : 0; c.wind = null; c.boost = Math.min(9, pull * 6.5); c.vx = c.way * 0.5 * (1 + c.boost); c.vy = 0.3 + pull * 0.5; c.tip = pull * 0.25; carLine(c, 2); buzz(20);
+        if (toys) { toys.tone([[120, 300 + pull * 500]], 'sawtooth', 0.4, { dull: 1200 }); if (pull > 1.1) { toys.find('windup'); toys.startle(c.x, c.z, 0.9); } }
+      } else if (h.mode && !c.car) toys.drop(c);
+      else if (h.mode) {                                  // let go: it flies on the way it was moving
         c.held = null; c.rest = 0;
         var v = Math.hypot(c.vx, c.vz), most = v > 3.2 ? 3.2 / v : 1;
         c.vx *= most; c.vz *= most; c.vy = 0.5 + Math.min(v, 3.2) * 0.45;
-        if (v > 2) c.rollTo += TAU;
-      } else if (n === 'pointerup') {
+        if (v > 2) { c.rollTo += TAU; carLine(c, 2); }
+      } else if (n === 'pointerup' && !h.hug && !c.key) {
+        buzz(12);
+        if (!c.car) { toys.tap(c); return; }
         c.taps++; c.boost = Math.min(5, c.boost + 2.6);
         if (c.y < 0.5) c.vy = 1.7;
-        if (c.taps % 3 === 0) { c.rollTo += TAU; c.vy = 2.6; }        // every third tap a somersault
-        honk(c); bubble(c.taps % 3 ? 'Beep beep!' : 'Wheee!', p[0], p[1]);
-        try { if (navigator.vibrate) navigator.vibrate(12); } catch (x) {}
+        if (c.taps % 3 === 0) { c.rollTo += TAU; c.vy = 2.6; if (toys) toys.find('flip'); }        // every third tap a somersault
+        if (!toys) return;
+        toys.find('beep'); carLine(c, 0);
+        toys.tone(c.i ? [466, 466] : [349, 349], 'square', 0.12, { gap: 1.2, dull: 1500 }); toys.tone(c.i ? [587, 587] : [440, 440], 'square', 0.12, { gap: 1.2, dull: 1500 });
+        if (toys.riders(c).length) toys.find('ride');
+        toys.startle(c.x, c.z, 0.5);
       }
     });
   });
+  var stroke = 0, petted = 0;
   function choose(p) { window.dispatchEvent(new CustomEvent('cl:pick', { detail: p })); }
   function placeLabels(s) {
     var v = rooms(), items = [], open = +v.floor, q = s.ray;
-    if (v.on && !v.planning && s.born > 0.8) {
+    if (v.on && !v.planning && !s.close && s.born > 0.8) {
       if (open) (s.cells || []).forEach(function (c) { var on = v.room === c.room.id; items.push({ id: c.room.id, text: c.room.name, st: c.room.state, word: c.room.word, on: on, p: [c.x, (open - 1) * TALL + (on ? 1.02 : c.back ? 0.42 : 0.1), c.z + (on ? 0 : (c.back ? -1 : 1) * c.d * 0.44)], go: { floor: v.floor, room: c.room.id } }); });
       else v.floors.forEach(function (f, i) { items.push({ id: 'f' + f.id, text: f.name, st: '', word: f.rooms.length ? f.rooms.length + (f.rooms.every(function (u) { return u.kind === 'shop'; }) ? ' shop' : ' room') + (f.rooms.length === 1 ? '' : 's') : '', y: (i + 0.5) * TALL, on4: plan(f), go: { floor: f.id, room: '' } }); });
     }
@@ -1091,10 +1263,14 @@
   });
   explore.host.addEventListener('pointermove', function (e) {
     if (e.pointerType !== 'mouse' || carry || grab) return;
-    var b = explore.host.getBoundingClientRect(), free = !e.target.closest('button, .bx-card, .bx-plan'), c = free && carAt(explore, e.clientX - b.left, e.clientY - b.top), h = c ? { car: c.i } : free ? hit(explore, e.clientX - b.left, e.clientY - b.top) : null;
+    var b = explore.host.getBoundingClientRect(), free = !e.target.closest('button, .bx-card, .bx-plan'), c = free && thingAt(explore, e.clientX - b.left, e.clientY - b.top), h = c ? { toy: c } : free ? hit(explore, e.clientX - b.left, e.clientY - b.top) : null;
+    if (toys) {                                           // eyes follow the pointer; stroking somebody counts as a cuddle
+      toys.focus = free ? reach(explore, e.clientX - b.left, e.clientY - b.top) : null; if (c !== toys.over) stroke = 0; toys.over = c || null;
+      if (c && !c.key) { stroke += Math.abs(e.movementX || 0) + Math.abs(e.movementY || 0); if (stroke > 420 && performance.now() - petted > 2500) { stroke = 0; petted = performance.now(); cuddle(c); } }
+    }
     explore.over = h; explore.host.style.cursor = c ? 'grab' : h && (h.floor || h.room) ? 'pointer' : '';
   });
-  explore.host.addEventListener('pointerleave', function () { if (!grab) explore.over = null; });
+  explore.host.addEventListener('pointerleave', function () { if (!grab) { explore.over = null; if (toys) toys.focus = toys.over = null; } });
   window.addEventListener('cl:rooms', function () { measure(explore); });
 
   var raf = 0, then = 0, dead = false;
@@ -1143,9 +1319,10 @@
 
   canvas.addEventListener('webglcontextlost', function () { dead = true; canvas.remove(); root.classList.remove('has-3d'); });
   window.clScene = { stats: function () { return { scale: scale, parts: list.length, running: !!raf, size: [canvas.width, canvas.height], error: gl.getError() }; }, poke: function () { if (active) poke(active); },
+    toys: toys, pixels: pixels, middle: middle, stages: stages, under: function (x, y, coarse) { return thingAt(explore, x, y, coarse); },
     cars: function () {                                   // where the cars are on the header, for checking
       var q = explore.ray, g = site(rooms()); if (!q) return [];
       var m = mul(q.VP, q.M);
-      return cars.map(function (c) { var x = c.x + g.x, y = c.y + 0.14, z = c.z + g.front, w = m[3] * x + m[7] * y + m[11] * z + m[15]; return { x: ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w * 0.5 + 0.5) * explore.w, y: (0.5 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w * 0.5) * explore.h, at: [c.x, c.y, c.z].map(function (n) { return +n.toFixed(2); }), boost: +c.boost.toFixed(2), held: !!c.held, away: !!c.jump }; });
+      return cars.map(function (c) { var x = c.x + g.x, y = c.y + 0.14, z = c.z + g.front, w = m[3] * x + m[7] * y + m[11] * z + m[15]; return { x: ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w * 0.5 + 0.5) * explore.w, y: (0.5 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w * 0.5) * explore.h, at: [c.x, c.y, c.z].map(function (n) { return +n.toFixed(2); }), boost: +c.boost.toFixed(2), mood: c.mood, held: !!c.held, away: !!c.jump }; });
     } };
 })();
