@@ -2481,6 +2481,8 @@ function renderTenants() {
     tenantSettingsBody.appendChild(tr);
   });
 
+  if (window.Building) window.Building.render();   // the building shows the same people
+
   if (tenantIds.length === 0) {
     tenantSettingsBody.innerHTML = `<tr><td colspan="4" style="text-align:center;color:var(--apple-secondary);">No rooms registered in the roster database. Click '+ Add New Room/Tenant'.</td></tr>`;
   }
@@ -2887,34 +2889,31 @@ function setupEventListeners() {
     if (!roomName) return;
     const monthlyRate = parseFloat(tenantBaseRate.value) || 0.00;
 
-    const tId = 'room_' + Date.now();
-    
-    // Add base rate & names
-    db.settings.tenantRates[tId] = monthlyRate;
-    db.settings.tenantNames[tId] = roomName;
-
-    // Initialize in months
-    Object.keys(db.months).forEach(mKey => {
-      // Find the first Sunday of this month to allocate
-      const yr = parseInt(mKey.substring(0, 4));
-      const mo = parseInt(mKey.substring(5, 7)) - 1;
-      let firstSunday = new Date(yr, mo, 1);
-      while (firstSunday.getDay() !== 0) {
-        firstSunday.setDate(firstSunday.getDate() + 1);
-      }
-      const yyyy = firstSunday.getFullYear();
-      const mm = String(firstSunday.getMonth() + 1).padStart(2, '0');
-      const dd = String(firstSunday.getDate()).padStart(2, '0');
-      const firstSundayStr = `${yyyy}-${mm}-${dd}`;
-
-      db.months[mKey].tenants[tId] = { paid: false, paymentDate: firstSundayStr, amount: 0.00 };
-    });
+    addChurchTenant(roomName, monthlyRate);
 
     closeTenantModal();
-    recalculateLedger();
     renderTenants();
     renderGrid();
+    if (window.Building) window.Building.render();
   });
+}
+
+// Adds somebody who pays rent into the church ledger, with an unpaid entry in every month
+function addChurchTenant(name, monthlyRate) {
+  const tId = 'room_' + Date.now();
+  if (!db.settings.tenantRates) db.settings.tenantRates = {};
+  if (!db.settings.tenantNames) db.settings.tenantNames = {};
+  db.settings.tenantRates[tId] = monthlyRate;
+  db.settings.tenantNames[tId] = name;
+  Object.keys(db.months).forEach(mKey => {
+    // The first Sunday of the month
+    const day = new Date(mKey + '-01T00:00:00');
+    while (day.getDay() !== 0) day.setDate(day.getDate() + 1);
+    if (!db.months[mKey].tenants) db.months[mKey].tenants = {};
+    db.months[mKey].tenants[tId] = { paid: false, paymentDate: `${mKey}-${String(day.getDate()).padStart(2, '0')}`, amount: 0.00 };
+  });
+  recalculateLedger();
+  return tId;
 }
 
 // --- FINANCIAL GOVERNANCE MODULE ---

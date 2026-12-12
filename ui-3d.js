@@ -202,14 +202,16 @@
   var PEOPLE = [C.cobalt, C.pink, C.green, C.tang, C.sun, C.wine];
   var NO_ROOMS = { on: true, floor: '', room: '', floors: [{ id: '1', name: 'Ground floor', rooms: [] }, { id: '2', name: '1st floor', rooms: [] }, { id: '3', name: '2nd floor', rooms: [] }] };
   function rooms() { return window.clRooms || NO_ROOMS; }
-  // Rooms stand in two rows with a corridor between; shops take the street side
+  // Every room is a box on the floor plan (building-core.js): 36 by 24 squares, the street at the bottom
   function layout(list) {
-    var order = list.slice().sort(function (a, b) { return (b.kind === 'shop') - (a.kind === 'shop'); }), n = order.length, front = n <= 3 ? n : Math.ceil(n / 2);
-    return order.map(function (room, i) {
-      var row = i < front ? 0 : 1, count = row ? n - front : front, w = (HALF_W * 2 - 0.12) / count, at = row ? i - front : i;
-      return { room: room, x: -HALF_W + 0.06 + w * (at + 0.5), z: row ? -0.66 : 0.66, w: w, d: 0.98, back: row, first: at === 0 };
+    var gx = (HALF_W * 2 - 0.12) / 36, gz = (HALF_D * 2 - 0.12) / 24;
+    return list.filter(function (r) { return r.box; }).map(function (room) {
+      var b = room.box, z = (b.y + b.h / 2 - 12) * gz;
+      return { room: room, x: (b.x + b.w / 2 - 18) * gx, z: z, w: b.w * gx, d: b.h * gz, back: z < 0, left: b.x === 0, right: b.x + b.w === 36, edge: z < 0 ? b.y === 0 : b.y + b.h === 24 };
     });
   }
+  var tint = {};
+  function colour(hex) { return tint[hex] || (tint[hex] = rgb(hex)); }
   // Sizes given to block() must not change from frame to frame: every size is kept as its own mesh
   function block(x, y, z, w, h, d, colour, mat, r) { push(); move(x, y, z); draw(box(w, h, d, r || 0.025), colour, mat || MATTE); pop(); }
   function plant(x, z, s) { push(); move(x, 0, z); size(s); block(0, 0.1, 0, 0.09, 0.1, 0.09, C.brown); move(0, 0.3, 0); size(0.17); draw(shape.ball, LEAF, MATTE); pop(); }
@@ -219,7 +221,8 @@
     push(); move(0, 0.27, 0); size(0.062); draw(shape.ball, SKIN); pop(); pop();
   }
   function furnish(c, t, i) {
-    var kind = c.room.kind, busy = c.room.state !== 'empty' && c.room.state !== 'free', k = Math.min(1, c.w / 0.9), out = c.back ? -1 : 1, w = c.w / 2, j;
+    var kind = c.room.kind, busy = c.room.state !== 'empty' && c.room.state !== 'free', k = Math.min(1, c.w / 0.9), out = c.back ? -1 : 1, w = c.w / 2, j, folk = c.room.people || [];
+    push(); size(1, 1, Math.min(1, c.d / 0.95));
     if (kind === 'shop') {
       block(0, 0.1, out * 0.2, 0.28 * k, 0.1, 0.06, C.cream); block(0, 0.21, out * 0.2, 0.3 * k, 0.014, 0.08, C.brown, GLOSS, 0.012);
       for (var d = -1; d <= 1; d += 2) {
@@ -230,20 +233,40 @@
       for (j = 0; j < 3; j++) block(0, 0.06, out * (j * 0.18 - 0.02), Math.min(0.36, w - 0.1), 0.05, 0.04, C.brown);
       push(); move(0, 0.16, -out * 0.3); size(0.22); draw(shape.arch4, C.sun); pop();
     } else {
-      var hotel = kind === 'hotel', bx = -w + 0.28 * k + 0.07;
+      var hotel = kind === 'hotel', beds = hotel ? 1 : clamp(folk.length, 1, Math.max(1, Math.floor(c.w / 0.42)));
+      if (beds > 1) k = Math.min(k, 0.62);
+      for (var bed = 0; bed < beds; bed++) {
+      var bx = beds > 1 ? -w + c.w / beds * (bed + 0.5) : -w + 0.28 * k + 0.07;
       block(bx, 0.07, out * 0.14, 0.24 * k, 0.06, 0.28, C.white, MATTE, 0.04);
-      block(bx, 0.125, out * 0.06, 0.25 * k, 0.045, 0.2, hotel ? C.pink : C.cobalt, MATTE, 0.04);
+      block(bx, 0.125, out * 0.06, 0.25 * k, 0.045, 0.2, hotel ? C.pink : folk[bed] ? colour(folk[bed].colour) : C.cobalt, MATTE, 0.04);
       for (j = 0; j < (hotel ? 2 : 1); j++) block(bx + (hotel ? (j - 0.5) * 0.22 * k : 0), 0.16, out * 0.34, 0.085 * k, 0.03, 0.05, C.cream, MATTE, 0.028);
-      block(w - 0.14, 0.08, out * 0.32, 0.07, 0.08, 0.07, C.brown);
-      push(); move(w - 0.14, 0.23, out * 0.32); size(0.06); draw(shape.ball, busy ? C.sun : C.white, busy ? GLOW : MATTE); pop();
+      }
+      if (beds < 2 && c.w > 0.6) block(w - 0.14, 0.08, out * 0.32, 0.07, 0.08, 0.07, C.brown);
+      if (beds < 2 && c.w > 0.6) { push(); move(w - 0.14, 0.23, out * 0.32); size(0.06); draw(shape.ball, busy ? C.sun : C.white, busy ? GLOW : MATTE); pop(); }
     }
+    pop();
     if (kind === 'church') for (j = -1; j <= 1; j++) person(j * Math.min(0.22, w * 0.4), out * (0.24 + 0.05 * j), PEOPLE[j + 2], t + j, 0.85);
-    else if (busy) person(w * 0.25 + sin(t * 0.5 + i * 2) * w * 0.25, -out * 0.22 + cos(t * 0.37 + i) * 0.05, PEOPLE[i % PEOPLE.length], t + i);
-    else if (kind !== 'hotel') block(w * 0.25, 0.08, -out * 0.2, 0.09, 0.08, 0.08, rgb('c79a63'));          // a box left behind
+    else if (busy && !folk.length) person(w * 0.25 + sin(t * 0.5 + i * 2) * w * 0.25, -out * 0.22 + cos(t * 0.37 + i) * 0.05, PEOPLE[i % PEOPLE.length], t + i);
+    else if (!busy && kind !== 'hotel') block(w * 0.25, 0.08, -out * 0.2, 0.09, 0.08, 0.08, rgb('c79a63'));          // a box left behind
   }
+  // Everybody in a room walks about in front of the beds; each has their own spot
+  function drawFolk(s, c, t, x, e, lift) {
+    var list = c.room.people || [], n = list.length, per = Math.max(1, Math.min(n, Math.floor(c.w / 0.24))), rows = Math.ceil(n / per), out = c.back ? -1 : 1;
+    list.forEach(function (p, i) {
+      var row = Math.floor(i / per), across = Math.min(per, n - row * per), roam = Math.min(0.14, c.w / across * 0.22);
+      var to = [c.x + ((i % per + 0.5) / across - 0.5) * (c.w - 0.12) + sin(t * 0.5 + i * 2) * roam, c.z - out * c.d * (0.26 - row * Math.min(0.2, 0.42 / rows)) + cos(t * 0.37 + i) * 0.03];
+      var held = carry && carry.id === p.id, at = x.at[p.id] || (x.at[p.id] = to.slice());
+      if (held && carry.p) to = carry.p;
+      for (var q = 0; q < 2; q++) at[q] += (to[q] - at[q]) * Math.min(1, e * (held ? 3 : 1));
+      var up = x.held[p.id] = (x.held[p.id] || 0) + ((held ? 0.34 : 0) - (x.held[p.id] || 0)) * Math.min(1, e * 2);
+      push(); move(at[0], 0.13 + lift + up, at[1]); if (held) rz(sin(t * 11) * 0.22); person(0, 0, colour(p.colour), held ? 0 : t + i, 1.15); pop();
+      s.folk.push({ id: p.id, name: p.name, colour: p.colour, state: p.state, room: c.room.id, slot: across > 1 ? c.w / across : 9, p: [at[0], 0.13 + lift + up, at[1]], held: held });
+    });
+  }
+  var carry = null;                                       // somebody being dragged: { id, room, p: [x, z], over }
   function drawBuilding(s) {
     var v = rooms(), t = s.t, at = +v.floor, on = v.on && at > 0, e = 1 - Math.exp(-6.5 * s.dt), f, i, k;
-    var x = s.x || (s.x = { up: [0, 0, 0, 0], open: [0, 0, 0], hot: [0, 0, 0], rise: {} });
+    var x = s.x || (s.x = { up: [0, 0, 0, 0], open: [0, 0, 0], hot: [0, 0, 0], rise: {}, at: {}, held: {} });
     for (i = 0; i < 4; i++) x.up[i] += ((on && i + 1 > at ? 1 : 0) - x.up[i]) * e;
     for (i = 0; i < 3; i++) { x.open[i] += ((on && i + 1 === at ? 1 : 0) - x.open[i]) * e; x.hot[i] += ((!on && s.over && s.over.floor === String(i + 1) ? 1 : 0) - x.hot[i]) * e; }
     // every few seconds (or on a save) the floors lift apart and drop back
@@ -255,7 +278,7 @@
       move(0, n * TALL + lift(Math.min(n, 2)) * 0.24 * n + u * u * 2.4, 0); size(z);
       return true;
     }
-    s.cells = null;
+    s.cells = null; s.folk = [];
     block(0, -0.05, 0.1, 2.15, 0.05, 1.62, C.rust);       // pavement
     plant(-1.98, 1.42, 1); plant(1.98, 1.42, 1);
 
@@ -292,18 +315,21 @@
         if (on && f + 1 === at) s.cells = cells;
         block(0, 0.075, 0, HALF_W - 0.06, 0.012, HALF_D - 0.06, C.cream, MATTE, 0.01);
         cells.forEach(function (c, i) {
-          var id = c.room.id, pick = v.room === id, hot = s.over && s.over.room === id, was = x.rise[id] || 0, out = c.back ? -1 : 1;
+          var id = c.room.id, pick = v.room === id, hot = (s.over && s.over.room === id) || (carry && carry.over === id), was = x.rise[id] || 0, out = c.back ? -1 : 1;
           was = x.rise[id] = was + ((pick ? 0.16 : hot ? 0.07 : 0) - was) * e;
           push(); move(c.x, 0.1 + was, c.z); size(1, Math.max(0.01, bounce(clamp(o * 1.25 - i * 0.03, 0, 1))), 1);
           draw(box(c.w / 2 - 0.03, 0.03, c.d / 2 - 0.03, 0.028), STATE[c.room.state], pick ? [0.4, 0, 0.3 + 0.15 * sin(t * 5), 0] : MATTE);
-          for (var d = -1; d <= 1; d += 2) block(d * (c.w / 4 + 0.05), 0.15, -out * (c.d / 2 - 0.05), c.w / 4 - 0.08, 0.14, 0.02, C.white, MATTE, 0.018);   // corridor wall with a doorway
-          if (!c.first) block(-c.w / 2, 0.15, 0, 0.02, 0.14, c.d / 2 - 0.04, C.white, MATTE, 0.018);
+          for (var d = -1; d <= 1; d += 2) block(d * (c.w / 4 + 0.05), 0.15, -out * (c.d / 2 - 0.05), c.w / 4 - 0.08, 0.14, 0.02, C.white, MATTE, 0.018);   // wall with a doorway
+          if (!c.left) block(-c.w / 2 + 0.035, 0.15, 0, 0.02, 0.14, c.d / 2 - 0.04, C.white, MATTE, 0.018);
+          if (!c.right) block(c.w / 2 - 0.035, 0.15, 0, 0.02, 0.14, c.d / 2 - 0.04, C.white, MATTE, 0.018);
+          if (!c.edge) block(0, 0.15, out * (c.d / 2 - 0.05), c.w / 2 - 0.04, 0.14, 0.02, C.white, MATTE, 0.018);
           move(0, 0.03, 0);
           furnish(c, t, i);
           if (pick) { push(); move(0, 0.6 + sin(t * 3.5) * 0.05, 0); ry(t * 2); size(0.12); draw(shape.star, C.sun, GLOW); pop(); }
           pop();
+          if (s.cells) drawFolk(s, c, t, x, e, was);
         });
-        if (cells.length <= 3) {                          // the back is a landing until more rooms are added
+        if (!cells.some(function (c) { return c.z - c.d / 2 < -0.1; })) {                          // the back is a landing until more rooms are added
           push(); move(0, 0.08, 0); size(1, Math.max(0.01, smooth(o)), 1);
           for (i = 0; i < 5; i++) block(-1.35 + i * 0.16, 0.04 + i * 0.035, -0.75, 0.08, 0.04 + i * 0.035, 0.28, C.sky);
           plant(1.4, -0.8, 1); plant(0.2, -0.85, 0.8);
@@ -333,6 +359,7 @@
     var b = v.on && r && r.w > 40 ? r : { x: s.w * (phone ? 0.52 : 0.6), y: s.h * 0.1, w: s.w * (phone ? 0.46 : 0.36), h: s.h * 0.8 };
     var want = at ? { x: room ? room.x * 0.7 : 0, y: (at - 1) * TALL + 0.15, z: room ? room.z * 0.5 : 0, tilt: 0.86, fit: Math.min(b.w / 4.4, b.h / 4) * px * (room ? 1.3 : 1) }
       : { x: 0, y: 1.3, z: 0, tilt: 0.34, fit: Math.min(b.w / 4.6, b.h / 4.5) * px };
+    if (v.planning) want.fit = 0;                         // makes way for the drawing board
     want.cx = (b.x + b.w / 2) / s.w * 2 - 1; want.cy = 1 - (b.y + b.h / 2) / s.h * 2;
     Object.keys(want).forEach(function (k) { look[k] = look[k] === undefined || s.born < 0 ? want[k] : look[k] + (want[k] - look[k]) * e; });
     if (at) {                                             // an open floor faces you and only sways
@@ -543,7 +570,7 @@
     var name = pane.id.replace('view-', ''), band = pane.querySelector('.band');
     if (!band || !SCENES[name]) return;
     var s = heads[pane.id] = stage(name, band, canvas), drag = null;
-    band.addEventListener('pointerdown', function (e) { if (!e.target.closest('button, select, input, label, a, .bx-card')) { drag = { x: e.clientX, far: 0 }; s.far = 0; } });
+    band.addEventListener('pointerdown', function (e) { if (!e.target.closest('button, select, input, label, a, .bx-plan, .bx-card')) { drag = { x: e.clientX, far: 0 }; s.far = 0; } });
     window.addEventListener('pointermove', function (e) {
       if (!drag) return;
       var dx = e.clientX - drag.x; drag.x = e.clientX; drag.far += Math.abs(dx); s.far = drag.far;
@@ -553,7 +580,7 @@
     band.addEventListener('pointermove', function (e) { var r = band.getBoundingClientRect(); s.aim = [(e.clientX - r.left) / r.width * 2 - 1, (e.clientY - r.top) / r.height * 2 - 1]; }, { passive: true });
     band.addEventListener('pointerleave', function () { s.aim = [0, 0]; });
     band.addEventListener('click', function (e) {
-      if (e.target.closest('button, select, input, label, a, .bx-card')) return;
+      if (e.target.closest('button, select, input, label, a, .bx-plan, .bx-card')) return;
       if (s.def.explore && rooms().on) {                  // a drag turns the building, a tap opens what is under it
         if (s.far > 8) return;
         var r = band.getBoundingClientRect(), h = hit(s, e.clientX - r.left, e.clientY - r.top);
@@ -660,22 +687,28 @@
       gl.depthMask(false); gl.bindVertexArray(shape.floor.vao); gl.drawElements(gl.TRIANGLES, shape.floor.n, gl.UNSIGNED_SHORT, 0); gl.depthMask(true);
     }
     s.tapped = false;
-    if (look) placeLabels(s);
+    if (look) { placeLabels(s); placeFolk(s); }
   }
 
   // ── Tapping the building, and the name tags that follow it ─────────────────
   var explore = heads['view-tenants'], tags = document.createElement('div'), tagList = [], tagKey = '';
   tags.className = 'bx-tags';
   explore.host.appendChild(tags);
-  function hit(s, px, py) {                               // what is under this point of the header?
-    var q = s.ray, v = rooms();
-    if (!q || !v.on || q.k < 0.01) return null;
+  function ray(s, px, py) {                               // from the eye through a point of the header, in the building's own measures
+    var q = s.ray;
+    if (!q || q.k < 0.01) return null;
     var a = (px / s.w * 2 - 1 - q.cx) * q.half * q.asp, b = (1 - py / s.h * 2 - q.cy) * q.half;
     var dir = [a, b * q.c - q.n, -b * q.n - q.c], from = [q.eye[0] - q.M[12], q.eye[1] - q.M[13], q.eye[2] - q.M[14]], k2 = q.k * q.k, o = [], d = [];
     for (var i = 0; i < 3; i++) {
       o[i] = (q.M[i * 4] * from[0] + q.M[i * 4 + 1] * from[1] + q.M[i * 4 + 2] * from[2]) / k2;
       d[i] = (q.M[i * 4] * dir[0] + q.M[i * 4 + 1] * dir[1] + q.M[i * 4 + 2] * dir[2]) / k2;
     }
+    return { o: o, d: d };
+  }
+  function hit(s, px, py) {                               // what is under this point of the header?
+    var v = rooms(), r = v.on && !v.planning ? ray(s, px, py) : null;
+    if (!r) return null;
+    var o = r.o, d = r.d;
     function slab(lo, hi) {
       var n = -1e9, f = 1e9;
       for (var i = 0; i < 3; i++) { var p = (lo[i] - o[i]) / d[i], r = (hi[i] - o[i]) / d[i]; n = Math.max(n, Math.min(p, r)); f = Math.min(f, Math.max(p, r)); }
@@ -696,8 +729,8 @@
   function choose(p) { window.dispatchEvent(new CustomEvent('cl:pick', { detail: p })); }
   function placeLabels(s) {
     var v = rooms(), items = [], open = +v.floor, q = s.ray;
-    if (v.on && s.born > 0.8) {
-      if (open) (s.cells || []).forEach(function (c) { var on = v.room === c.room.id; items.push({ id: c.room.id, text: c.room.name, st: c.room.state, word: c.room.word, on: on, p: [c.x, (open - 1) * TALL + (on ? 1.02 : 0.5), c.z], go: { floor: v.floor, room: c.room.id } }); });
+    if (v.on && !v.planning && s.born > 0.8) {
+      if (open) (s.cells || []).forEach(function (c) { var on = v.room === c.room.id; items.push({ id: c.room.id, text: c.room.name, st: c.room.state, word: c.room.word, on: on, p: [c.x, (open - 1) * TALL + (on ? 1.02 : c.back ? 0.42 : 0.1), c.z + (on ? 0 : (c.back ? -1 : 1) * c.d * 0.44)], go: { floor: v.floor, room: c.room.id } }); });
       else v.floors.forEach(function (f, i) { items.push({ id: 'f' + f.id, text: f.name, st: '', word: f.rooms.length ? f.rooms.length + (f.rooms.every(function (u) { return u.kind === 'shop'; }) ? ' shop' : ' room') + (f.rooms.length === 1 ? '' : 's') : '', y: (i + 0.5) * TALL, go: { floor: f.id, room: '' } }); });
     }
     var key = JSON.stringify(items.map(function (i) { return [i.id, i.text, i.st, i.word, i.on]; }));
@@ -726,8 +759,80 @@
       el.style.transform = 'translate(' + clamp(x, 8, edge - wide).toFixed(1) + 'px,' + (y - el.offsetHeight / 2).toFixed(1) + 'px)';
     });
   }
+  // ── People: a name tag over each one, which is also the handle to drag them by ──
+  var folkTags = document.createElement('div'), folkList = [], folkKey = '', press = null, hover = null;
+  folkTags.className = 'bx-tags bx-folk';
+  explore.host.appendChild(folkTags);
+  function placeFolk(s) {
+    var v = rooms(), list = v.on && !v.planning && +v.floor && s.born > 0.8 && s.folk || [], open = v.floor - 1, key = JSON.stringify(list.map(function (p) { return [p.id, p.name, p.state]; }));
+    if (key !== folkKey && !carry) {
+      folkKey = key; folkTags.textContent = '';
+      folkList = list.map(function (p) {
+        var b = document.createElement('button'), f = document.createElement('i'), n = document.createElement('span');
+        b.type = 'button'; b.className = 'bx-person is-' + p.state; b.dataset.id = p.id; b.title = p.name; b.setAttribute('aria-label', p.name);
+        f.className = 'bx-face'; f.style.background = '#' + p.colour; f.textContent = p.name.charAt(0).toUpperCase(); n.textContent = p.name;
+        b.appendChild(f); b.appendChild(n); folkTags.appendChild(b);
+        return b;
+      });
+      folkList.forEach(function (b) { b._w = b.offsetWidth; b._h = b.offsetHeight; });
+    }
+    var m = mul(s.ray.VP, s.ray.M), size = s.ray.k / (4.49 * 2) * s.h;       // pixels for one measure of the building
+    list.forEach(function (p) {
+      var el = folkList.filter(function (b) { return b.dataset.id === p.id; })[0], x = p.p[0], y = p.p[1] + open * TALL + 0.42, z = p.p[2], w = m[3] * x + m[7] * y + m[11] * z + m[15];
+      if (!el) return;
+      var tight = p.slot * size < 104;                    // side by side in a small room: initials only
+      if (el._tight !== tight) { el._tight = tight; el.classList.toggle('is-tight', tight); el._w = el.offsetWidth; }
+      var sx = ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w * 0.5 + 0.5) * s.w, sy = (0.5 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w * 0.5) * s.h;
+      if (p.held && carry.s) { sx = carry.s[0]; sy = carry.s[1] - 44; }
+      el.classList.toggle('is-held', p.held);
+      el.style.transform = 'translate(' + (sx - el._w / 2).toFixed(1) + 'px,' + (sy - el._h / 2).toFixed(1) + 'px)';
+    });
+  }
+  folkTags.addEventListener('pointerdown', function (e) {
+    var b = e.target.closest('.bx-person');
+    if (!b || press || (e.pointerType === 'mouse' && e.button)) return;
+    press = { id: b.dataset.id, x: e.clientX, y: e.clientY, pointer: e.pointerId };
+  });
+  folkTags.addEventListener('click', function (e) { var b = e.target.closest('.bx-person'); if (b) window.dispatchEvent(new CustomEvent('cl:person', { detail: { person: b.dataset.id } })); });
+  window.addEventListener('pointermove', function (e) {
+    if (!press || e.pointerId !== press.pointer) return;
+    if (!carry) {
+      if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < 7) return;
+      var me = (explore.folk || []).filter(function (p) { return p.id === press.id; })[0];
+      if (!me) { press = null; return; }
+      carry = { id: me.id, room: me.room, p: null, over: '' };
+      try { explore.host.setPointerCapture(e.pointerId); } catch (x) {}      // keeps following when the tags are redrawn
+      explore.host.classList.add('is-carrying');
+    }
+    var r = explore.host.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, v = rooms(), under = document.elementFromPoint(e.clientX, e.clientY);
+    carry.s = [x, y]; carry.over = '';
+    var chip = under && under.closest('[data-act="room"]'), floor = under && under.closest('.bx-floor');
+    if (chip) carry.over = chip.dataset.id;
+    else if (!(under && under.closest('.bx-card'))) {
+      var q = +v.floor && ray(explore, x, y), k = q && ((v.floor - 1) * TALL + 0.13 - q.o[1]) / q.d[1];
+      if (q && k > 0) {
+        carry.p = [clamp(q.o[0] + q.d[0] * k, -HALF_W - 0.5, HALF_W + 0.5), clamp(q.o[2] + q.d[2] * k, -HALF_D - 0.5, HALF_D + 0.6)];
+        (explore.cells || []).forEach(function (c) { if (Math.abs(carry.p[0] - c.x) < c.w / 2 && Math.abs(carry.p[1] - c.z) < c.d / 2) carry.over = c.room.id; });
+      }
+    }
+    // resting on a floor button opens that floor
+    if (hover && (!floor || hover.el !== floor)) { clearTimeout(hover.t); hover = null; }
+    if (floor && !hover && floor.dataset.floor && floor.dataset.floor !== String(v.floor)) hover = { el: floor, t: setTimeout(function () { hover = null; if (carry) choose({ floor: floor.dataset.floor, room: '' }); }, 380) };
+  });
+  ['pointerup', 'pointercancel'].forEach(function (n) {
+    window.addEventListener(n, function (e) {
+      if (!press || e.pointerId !== press.pointer) return;
+      var c = carry; press = null; carry = null;
+      if (hover) { clearTimeout(hover.t); hover = null; }
+      if (!c) return;
+      explore.far = 99;                                   // the click that follows is not a tap on the building
+      explore.host.classList.remove('is-carrying');
+      folkKey = '';
+      if (n === 'pointerup' && c.over && c.over !== c.room) window.dispatchEvent(new CustomEvent('cl:move', { detail: { person: c.id, room: c.over } }));
+    });
+  });
   explore.host.addEventListener('pointermove', function (e) {
-    if (e.pointerType !== 'mouse') return;
+    if (e.pointerType !== 'mouse' || carry) return;
     var b = explore.host.getBoundingClientRect(), h = e.target.closest('button, .bx-card') ? null : hit(explore, e.clientX - b.left, e.clientY - b.top);
     explore.over = h; explore.host.style.cursor = h && (h.floor || h.room) ? 'pointer' : '';
   });

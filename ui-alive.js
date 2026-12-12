@@ -248,7 +248,7 @@
   });
   all('.band').forEach(function (band) {
     band.addEventListener('click', safe(function (e) {
-      if (e.target.closest('button, select, input, label, a')) return;
+      if (e.target.closest('button, select, input, label, a, .bx-plan')) return;
       var pane = band.closest('.view-pane'), s = scenes[pane.id];
       if (s) s.tap();
       all('[data-split] .ch', band).forEach(function (c, i) { play(c, [{ translate: '0 0' }, { translate: '0 -16%' }, { translate: '0 0' }], 620, OUT, i * 38); });

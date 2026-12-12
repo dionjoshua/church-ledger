@@ -44,6 +44,7 @@
       "mobile/**/*",
       "browser-bridge.js",
       "building-core.js",
+      "building-plan.js",
       "building.js",
       "rents.js",
       "xlsx.full.min.js",

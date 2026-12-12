@@ -43,7 +43,7 @@
       var due = here ? C.money(Math.max(0, rate - off)) : 0, left = C.money(Math.max(0, due - paid));
       return { month: m, due: due, paid: paid, left: left, off: off, date: paid ? r.paymentDate : '', state: !here && !paid ? 'none' : left === 0 ? 'ok' : paid > 0 ? 'part' : m > now ? 'soon' : 'owe' };
     }
-    return finish({ src: 'church', id: id, name: (db.settings.tenantNames || {})[id] || id, first: first, rate: rate, at: at, here: inChurch(month) });
+    return finish({ src: 'church', id: id, name: (db.settings.tenantNames || {})[id] || id, place: window.Building && window.Building.placeName ? window.Building.placeName(id) : '', first: first, rate: rate, at: at, here: inChurch(month) });
   }
 
   // ── The building account's tenants ─────────────────────────────────────────
@@ -203,7 +203,7 @@
     }
     var paid = 0; Object.keys(db.months || {}).forEach(function (x) { paid += p.at(x).paid; });
     open(p.name, '<div class="payments-summary"><div class="sum-item"><label>Rent a month</label><span class="val">' + cash(p.rate) + '</span></div><div class="sum-item"><label>Paid so far</label><span class="val settled">' + cash(paid) + '</span></div><div class="sum-item"><label>Has to pay</label><span class="val ' + (p.total > 0 ? 'remaining' : 'settled') + '">' + cash(p.total) + '</span></div></div>' +
-      '<div class="bld-acts bld-acts-row">' + (p.total > 0 ? btn('pay', 'Record payment', 'data-src="church" data-id="' + esc(id) + '" data-month="' + p.owed[0].month + '"', 'btn-primary') + btn('remind', 'Send reminder', 'data-src="church" data-id="' + esc(id) + '"') : '') + '</div><h4 class="bld-sub">Month by month</h4><div class="bld-lines">' + rows + '</div>');
+      '<div class="bld-acts bld-acts-row">' + (p.total > 0 ? btn('pay', 'Record payment', 'data-src="church" data-id="' + esc(id) + '" data-month="' + p.owed[0].month + '"', 'btn-primary') + btn('remind', 'Send reminder', 'data-src="church" data-id="' + esc(id) + '"') : '') + btn('rename', 'Edit name', 'data-id="' + esc(id) + '"') + '</div><h4 class="bld-sub">Month by month</h4><div class="bld-lines">' + rows + '</div>');
     back = function () { history(id); };
   }
 
@@ -219,6 +219,7 @@
       case 'pay': if (church) payForm(d.id, d.month); else window.Building.open('pay-rent', { id: d.id, month: d.month }); break;
       case 'month': if (!church) window.Building.open('tenancy', { id: d.id }); else if (inChurch(d.month)) payForm(d.id, d.month); break;
       case 'open': if (church) history(d.id); else window.Building.open('tenancy', { id: d.id }); break;
+      case 'rename': close(); window.Building.open('church-person', { id: d.id }); break;
       case 'remind': var p = find(d.src, d.id); if (p) send(reminder(p), el); break;
       case 'unpay':
         if (!confirm('Mark ' + monthName(d.month) + ' as not paid? The amount is taken out of the ledger.')) return;

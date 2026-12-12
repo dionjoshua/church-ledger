@@ -8,8 +8,10 @@
  * rewritten from here.
  *
  * Collections, each a map of id -> record:
- *   units        {name, floor, kind: shop|room|hotel|church, rate, order, archived}
- *   tenancies    {unitId, tenant, from: 'YYYY-MM', to, rates: {month: amount}, waived: {month: amount}}
+ *   units        {name, floor, kind: shop|room|hotel|church, rate, archived, box: {x, y, w, h} on the floor plan}
+ *   places       church ledger tenant -> {unitId}, used until the building account is set up
+ *   tenancies    one per person; several may share a unit, each with their own rent
+ *                {unitId, tenant, from: 'YYYY-MM', to, rates: {month: amount}, waived: {month: amount}}
  *   rents        {tenancyId, month, amount, date}
  *   deposits     {tenancyId, kind: in|back|kept, amount, date}
  *   bookings     {unitId, guest, in, out, rate, note, status: ok|cancelled, arrived, leftOn}
@@ -21,7 +23,7 @@
 (function (global) {
   'use strict';
 
-  var COLLECTIONS = ['units', 'tenancies', 'rents', 'deposits', 'bookings', 'bookingPays', 'entries', 'transfers', 'settings'];
+  var COLLECTIONS = ['units', 'tenancies', 'rents', 'deposits', 'bookings', 'bookingPays', 'entries', 'transfers', 'places', 'settings'];
 
   // ── Helpers ────────────────────────────────────────────────────────────────
   function money(v) { var n = Math.round((parseFloat(v) || 0) * 100) / 100; return n === 0 ? 0 : n; }
@@ -56,13 +58,10 @@
 
   // ── Long-term tenants ──────────────────────────────────────────────────────
   function lives(t, m) { return t.from <= m && (!t.to || t.to >= m); }
-  function tenancyFor(s, unitId, m) {
-    return list(s.tenancies).filter(function (t) { return t.unitId === unitId && lives(t, m); })[0] || null;
-  }
-  function tenancyOverlaps(s, unitId, from, to, exceptId) {
-    return list(s.tenancies).filter(function (t) {
-      return t.unitId === unitId && t.id !== exceptId && (!to || t.from <= to) && (!t.to || t.to >= from);
-    });
+  // Everybody who has this room in a month
+  function tenantsIn(s, unitId, m) {
+    return list(s.tenancies).filter(function (t) { return t.unitId === unitId && lives(t, m); })
+      .sort(function (a, b) { return a.from < b.from ? -1 : a.from > b.from ? 1 : a.id < b.id ? -1 : 1; });
   }
   function rentDue(s, t, m) {
     if (!lives(t, m) || m < (s.settings.startMonth || '')) return 0;
@@ -109,6 +108,81 @@
     return b.out <= day ? 'missed' : 'booked';
   }
 
+  // ── Floor plans ────────────────────────────────────────────────────────────
+  // A floor is a grid of 36 by 24 squares, the street along the bottom edge. A room
+  // is a box of whole squares. Boxes never overlap.
+  var PLAN = { w: 36, h: 24, min: 4 };
+  function overlap(a, b) { return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h; }
+  function onPlan(b) {
+    return !!b && [b.x, b.y, b.w, b.h].every(function (n) { return n === Math.round(n); }) && b.w >= PLAN.min && b.h >= PLAN.min && b.x >= 0 && b.y >= 0 && b.x + b.w <= PLAN.w && b.y + b.h <= PLAN.h;
+  }
+  function isFree(boxes, box, except) { return Object.keys(boxes).every(function (id) { return id === except || !boxes[id] || !overlap(boxes[id], box); }); }
+  // Until somebody draws a floor: two rows with a corridor between, shops on the street side
+  function autoPlan(units) {
+    var order = units.slice().sort(function (a, b) { return (b.kind === 'shop') - (a.kind === 'shop'); }), n = order.length, boxes = {};
+    var rows = n <= 3 ? 1 : Math.max(2, Math.ceil(n / 9)), per = Math.ceil(n / rows), h = rows <= 2 ? 10 : Math.floor(PLAN.h / rows);
+    order.forEach(function (u, i) {
+      var row = Math.floor(i / per), at = i % per, count = Math.min(per, n - row * per), x = Math.round(at * PLAN.w / count), y = rows === 2 && row ? 0 : PLAN.h - h * (row + 1);
+      var b = { x: x, y: y, w: Math.round((at + 1) * PLAN.w / count) - x, h: h };
+      boxes[u.id] = onPlan(b) ? b : null;
+    });
+    return boxes;
+  }
+  // Room for one more: an open space, or half of the largest room
+  function findSpot(boxes) {
+    var sizes = [[12, 10], [10, 10], [9, 8], [8, 8], [6, 6], [4, 4]], i, x, y;
+    for (i = 0; i < sizes.length; i++) for (y = PLAN.h - sizes[i][1]; y >= 0; y--) for (x = 0; x + sizes[i][0] <= PLAN.w; x++) {
+      var b = { x: x, y: y, w: sizes[i][0], h: sizes[i][1] };
+      if (isFree(boxes, b)) return { box: b };
+    }
+    var big = Object.keys(boxes).filter(function (id) { return boxes[id] && Math.max(boxes[id].w, boxes[id].h) >= PLAN.min * 2; })
+      .sort(function (p, q) { return boxes[q].w * boxes[q].h - boxes[p].w * boxes[p].h || (p < q ? -1 : 1); })[0];
+    if (!big) return null;
+    var o = boxes[big], side = o.w >= o.h, half = Math.floor((side ? o.w : o.h) / 2);
+    return { cut: big, left: Object.assign({}, o, side ? { w: o.w - half } : { h: o.h - half }), box: side ? { x: o.x + o.w - half, y: o.y, w: half, h: o.h } : { x: o.x, y: o.y + o.h - half, w: o.w, h: half } };
+  }
+  // Where every room of one floor stands (null: no space left for it)
+  function planFloor(units) {
+    if (!units.some(function (u) { return onPlan(u.box); })) return autoPlan(units);
+    var boxes = {}, late = [];
+    units.slice().sort(function (a, b) { return a.id < b.id ? -1 : 1; }).forEach(function (u) {
+      if (onPlan(u.box) && isFree(boxes, u.box)) boxes[u.id] = { x: u.box.x, y: u.box.y, w: u.box.w, h: u.box.h }; else late.push(u.id);
+    });
+    late.forEach(function (id) {
+      var s = findSpot(boxes);
+      if (s && s.cut) boxes[s.cut] = s.left;
+      boxes[id] = s ? s.box : null;
+    });
+    return boxes;
+  }
+  // Moving a room: to an open space, or changing places with the room it is dropped on
+  function moveBox(boxes, id, box) {
+    var me = boxes[id], o = {};
+    if (!me || !onPlan(box)) return null;
+    if (isFree(boxes, box, id)) { o[id] = box; return o; }
+    var cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+    var other = Object.keys(boxes).filter(function (k) { var b = boxes[k]; return k !== id && b && cx > b.x && cx < b.x + b.w && cy > b.y && cy < b.y + b.h; })[0];
+    if (!other) return null;
+    o[id] = boxes[other]; o[other] = me;
+    return o;
+  }
+  // Resizing: neighbours in the way give up space, as long as they keep a usable size
+  function resizeBox(boxes, id, box) {
+    var o = {};
+    if (!onPlan(box)) return null;
+    o[id] = box;
+    var fits = Object.keys(boxes).every(function (k) {
+      var b = boxes[k];
+      if (k === id || !b || !overlap(b, box)) return true;
+      var r = box.x + box.w, d = box.y + box.h;
+      var best = [{ x: b.x, y: b.y, w: box.x - b.x, h: b.h }, { x: r, y: b.y, w: b.x + b.w - r, h: b.h }, { x: b.x, y: b.y, w: b.w, h: box.y - b.y }, { x: b.x, y: d, w: b.w, h: b.y + b.h - d }]
+        .filter(onPlan).sort(function (p, q) { return q.w * q.h - p.w * p.h; })[0];
+      if (best) o[k] = best;
+      return !!best;
+    });
+    return fits ? o : null;
+  }
+
   // ── Landlord ───────────────────────────────────────────────────────────────
   function landlordPaid(s, m) {
     return sum(list(s.entries).filter(function (e) { return e.category === 'landlord' && e.month === m; }), function (e) { return money(e.amount); });
@@ -148,9 +222,11 @@
 
   var Calc = {
     money: money, list: list, monthOf: monthOf, addMonths: addMonths, addDays: addDays, today: today, dayNumber: dayNumber,
-    emptyState: emptyState, normalise: normalise, rateAt: rateAt, lives: lives, tenancyFor: tenancyFor, tenancyOverlaps: tenancyOverlaps,
+    emptyState: emptyState, normalise: normalise, rateAt: rateAt, lives: lives, tenantsIn: tenantsIn,
     rentDue: rentDue, rentPaid: rentPaid, rentMonths: rentMonths, rentOwed: rentOwed, depositHeld: depositHeld, depositsHeld: depositsHeld,
     nights: nights, bookingTotal: bookingTotal, bookingPaid: bookingPaid, bookingOwed: bookingOwed, freeFrom: freeFrom, clashes: clashes, stage: stage,
+    same: function (a, b) { return stable(a) === stable(b); },
+    PLAN: PLAN, isFree: isFree, onPlan: onPlan, findSpot: findSpot, planFloor: planFloor, moveBox: moveBox, resizeBox: resizeBox,
     landlordMonth: landlordMonth, landlordOwed: landlordOwed, movements: movements, balance: balance, statement: statement
   };
 
@@ -210,7 +286,7 @@
       if (pulling) return pulling;
       pulling = flush().then(function () { return request('GET'); }).then(function (raw) {
         status.error = '';
-        var hadData = !!state.settings.startMonth;
+        var hadData = !!state.settings.startMonth || Object.keys(state.units).length > 0;
         status.loaded = true;
         // The cloud copy vanished but this device still has one: keep it and say so.
         if (!raw && hadData && !Object.keys(queue).length) { status.cloudEmpty = true; onChange('status'); return true; }
