@@ -329,20 +329,86 @@
     pop();
   }
   // The road in front: two cars, street lamps and people walking by
-  function street(t) {
-    var i, k, g = site(rooms()), W = g.w, L = W + 0.5, n = Math.floor((L - 0.3) / 0.62);
+  // Two cars that really drive: tap one and it honks, hops and races off; pick one up and
+  // drop or throw it anywhere. It lands, bounces and jumps back to the road by itself.
+  // Positions are measured from the street: x along the road, z towards you, y up.
+  var cars = [0, 1].map(function (i) { return { i: i, way: i ? -1 : 1, x: i ? 0.4 : -2, y: 0, z: 2.32 + (i ? -0.26 : 0.26), vx: 0, vy: 0, vz: 0, a: i ? PI : 0, roll: 0, rollTo: 0, tip: 0, big: 1, boost: 0, rest: 0, taps: 0, held: null, jump: null }; });
+  // How high something lies at this spot: a roof, the open floor, the pavement or the road. Very low: nothing there
+  var raised = [0, 0, 0];                                 // how far the floors are lifted apart right now
+  function landing(v, x, z) {
+    var g = site(v), at = v.on ? +v.floor : 0, wx = x + g.x, wz = z + g.front;
+    for (var f = at ? at - 1 : 2; f >= 0; f--) if (plan(v.floors[f]).slabs.some(function (r) { return Math.abs(wx - r.x) < r.w / 2 && Math.abs(wz - r.z) < r.d / 2; })) return at === f + 1 ? f * TALL + 0.13 : (f + 1) * TALL + (f === 2 ? 0.08 : 0) + raised[Math.min(f + 1, 2)] * (f + 1);
+    if (Math.abs(x) <= g.w + 0.5 && z > 1.78 && z < 3.1) return -0.02;
+    return Math.abs(x) <= g.w && Math.abs(wz - g.z) <= g.d ? 0 : -99;
+  }
+  function onRoad(c, L) { return Math.abs(c.x) < L && Math.abs(c.z - 2.32) < 0.5; }
+  function turnTo(a, to, k) { return a + Math.atan2(sin(to - a), cos(to - a)) * k; }
+  function drive(c, v, dt, L) {
+    var e = function (k) { return 1 - Math.exp(-k * dt); }, under, k;
+    c.roll += (c.rollTo - c.roll) * e(7); c.boost *= Math.exp(-0.9 * dt);
+    c.big += ((c.held ? 1.25 : 1) * clamp(L / 3.4, 1, 1.5) - c.big) * e(10);       // larger beside a larger building, so they stay easy to catch
+    if (c.held) {
+      var ox = c.x, oz = c.z;
+      c.x += (c.held[0] - c.x) * e(16); c.y += (c.held[1] + 0.3 - c.y) * e(14); c.z += (c.held[2] - c.z) * e(16);
+      if (dt > 0) { c.vx += ((c.x - ox) / dt - c.vx) * e(14); c.vz += ((c.z - oz) / dt - c.vz) * e(14); }
+      var fast = Math.hypot(c.vx, c.vz);
+      if (fast > 0.5) c.a = turnTo(c.a, Math.atan2(-c.vz, c.vx), e(8));
+      c.tip += (clamp(fast * 0.1, 0, 0.5) - c.tip) * e(8); c.vy = 0; c.rest = 0;
+      return;
+    }
+    if (c.jump) {                                         // back to the road in one leap
+      var j = c.jump; j.t += dt / 0.9; k = Math.min(1, j.t);
+      c.x = j.x + (j.to[0] - j.x) * k; c.z = j.z + (j.to[1] - j.z) * k; c.y = j.y * (1 - k) - 0.02 * k + sin(k * PI) * 0.95;
+      c.a = turnTo(c.a, c.way > 0 ? 0 : PI, e(6)); c.tip = 0;
+      if (k === 1) { c.jump = null; c.vx = c.vz = 0; c.vy = 1; }
+      return;
+    }
+    under = landing(v, c.x, c.z);
+    var down = c.y <= under + 0.004 && c.vy <= 0, road = down && onRoad(c, L);
+    if (road) {
+      var other = cars[1 - c.i], gap = (other.x - c.x) * c.way, stuck = !other.held && !other.jump && other.y < 0.3 && Math.abs(other.z - c.z) < 0.22 && gap > 0 && gap < 0.75 * c.big;
+      var want = stuck ? 0 : c.way * (0.49 + c.i * 0.1) * (1 + c.boost);
+      c.vx += (want - c.vx) * e(4); c.vz = 0; c.z += (2.32 + c.way * 0.26 - c.z) * e(4);
+      c.a = turnTo(c.a, c.way > 0 ? 0 : PI, e(6)); c.tip += (c.boost * 0.035 - c.tip) * e(8); c.rest = 0;
+      c.x += c.vx * dt;
+      if (c.x * c.way > L - 0.1) { c.x = -c.way * (L - 0.1); c.boost *= 0.3; }
+    } else {
+      var nx = c.x + c.vx * dt, nz = c.z + c.vz * dt, next = landing(v, nx, nz);
+      if (next > c.y + 0.12) { c.vx *= -0.5; c.vz *= -0.5; }          // ran into a wall
+      else { c.x = nx; c.z = nz; under = next; }
+      c.tip += (0 - c.tip) * e(5);
+      if (down) {
+        c.vx *= Math.exp(-5 * dt); c.vz *= Math.exp(-5 * dt); c.rest += dt;
+        if (c.rest > 0.45) { c.rest = 0; c.way = c.z < 2.32 ? -1 : 1; c.rollTo += TAU; c.jump = { t: 0, x: c.x, y: c.y, z: c.z, to: [clamp(c.x, 0.7 - L, L - 0.7), 2.32 + c.way * 0.26] }; }
+      }
+    }
+    c.vy -= 7 * dt; c.y += c.vy * dt;
+    if (c.y < under && c.y > under - 0.9) {
+      if (c.vy < -0.7) { c.vy *= -0.42; if (onRoad(c, L)) c.way = c.z < 2.32 ? -1 : 1; } else c.vy = 0;
+      c.y = under;
+    }
+    if (c.y < -4) { c.x = (Math.random() - 0.5) * L; c.z = 2.32 + c.way * 0.26; c.y = 3.4; c.vx = c.vz = c.vy = 0; c.rollTo += TAU; }      // fell off the edge: drops back in from above
+  }
+  function drawCar(c, L) {
+    var ends = onRoad(c, L) && !c.held && !c.jump ? smooth((L - 0.1 - Math.abs(c.x)) / 0.6) : 1, k, b = c.boost > 0.4 || c.held;
+    push(); move(c.x, c.y, c.z); size(Math.max(0.001, ends * c.big)); ry(c.a); move(0, 0.12, 0); rz(c.tip); rx(c.roll); move(0, -0.12, 0);
+    block(0, 0.12, 0, 0.25, 0.065, 0.125, c.i ? C.lime : C.cobalt, GLOSS, 0.05); block(-0.03, 0.22, 0, 0.14, 0.055, 0.105, C.white, GLOSS, 0.045); block(0.245, 0.12, 0, 0.012, 0.025, 0.09, C.sun, GLOW, 0.01);
+    if (b) block(-0.245, 0.12, 0, 0.012, 0.02, 0.09, C.pink, GLOW, 0.01);
+    for (k = 0; k < 4; k++) { push(); move(k & 1 ? 0.14 : -0.14, 0.055, k & 2 ? 0.115 : -0.115); rx(PI / 2); size(0.055, 0.14, 0.055); draw(shape.coin, C.ink); pop(); }
+    pop();
+    if (c.boost > 0.5 && c.y < 0.1) for (k = 0; k < 3; k++) {          // a puff behind a car that races off
+      var p = (explore.t * 2.2 + k / 3) % 1;
+      push(); move(c.x - c.way * (0.3 + p * 0.35), 0.06 + p * 0.14, c.z); size((0.03 + 0.05 * p) * Math.min(1, c.boost - 0.5) * (1 - p * p)); draw(shape.ball, C.cream, MATTE, true); pop();
+    }
+  }
+  function street(s) {
+    var t = s.t, i, k, g = site(rooms()), W = g.w, L = W + 0.5, n = Math.floor((L - 0.3) / 0.62);
     push(); move(g.x, 0, g.front);
     block(0, -0.05, g.z - g.front + 0.02, W, 0.05, g.d, C.rust);       // pavement around the building
     block(0, -0.07, 2.32, L, 0.04, 0.54, ROAD, MATTE, 0.03); block(0, -0.05, 2.98, L, 0.05, 0.12, C.rust);
     for (i = -n; i <= n; i++) if (i) block(i * 0.62, -0.028, 2.32, 0.15, 0.004, 0.022, C.sun, MATTE, 0.003);
     for (i = -2; i <= 2; i++) block(0, -0.028, 2.32 + i * 0.2, 0.2, 0.004, 0.05, C.white, MATTE, 0.003);       // crossing
-    for (i = 0; i < 2; i++) {
-      var way = i ? -1 : 1; k = (t * (0.085 + i * 0.02) * 2.9 / L + i * 0.45) % 1;
-      push(); move((k * 2 - 1) * (L - 0.1) * way, -0.02, 2.32 + way * 0.26); size(Math.max(0.001, Math.min(1, smooth(k * 9), smooth((1 - k) * 9)))); if (i) ry(PI);
-      block(0, 0.12, 0, 0.25, 0.065, 0.125, i ? C.lime : C.cobalt, GLOSS, 0.05); block(-0.03, 0.22, 0, 0.14, 0.055, 0.105, C.white, GLOSS, 0.045); block(0.245, 0.12, 0, 0.012, 0.025, 0.09, C.sun, GLOW, 0.01);
-      for (k = 0; k < 4; k++) { push(); move(k & 1 ? 0.14 : -0.14, 0.055, k & 2 ? 0.115 : -0.115); rx(PI / 2); size(0.055, 0.14, 0.055); draw(shape.coin, C.ink); pop(); }
-      pop();
-    }
+    cars.forEach(function (c) { for (k = 0; k < 4; k++) drive(c, rooms(), s.dt / 4, L); drawCar(c, L); });
     for (i = -1; i <= 1; i += 2) {
       push(); move(i * (W - 1.1), 0, 1.68); block(0, 0.35, 0, 0.018, 0.35, 0.018, C.brown); move(0, 0.74, 0); size(0.07); draw(shape.ball, C.sun, GLOW); pop();
       plant(i * (W - 0.16), 1.6, 0.9);
@@ -380,8 +446,9 @@
       move(0, n * TALL + lift(Math.min(n, 2)) * 0.24 * n + u * u * 2.4, 0); size(z);
       return true;
     }
+    for (i = 0; i < 3; i++) raised[i] = lift(i) * 0.24;
     s.cells = null; s.folk = [];
-    street(t);
+    street(s);
 
     for (f = 0; f < 3; f++) {
       push();
@@ -473,7 +540,7 @@
     if (at) {                                             // an open floor faces you and only sways
       if (s.mode !== at) { look.yaw = Math.atan2(sin(look.yaw + s.yaw), cos(look.yaw + s.yaw)); s.yaw = s.vel = 0; }
       look.yaw += (sin(s.t * 0.6) * 0.07 - 0.3 - look.yaw) * e;
-    } else if (!s.over) look.yaw += s.dt * 0.22;          // the whole building turns slowly
+    } else if (!s.over && !grab) look.yaw += s.dt * 0.22;          // the whole building turns slowly
     s.mode = at;
     return look;
   }
@@ -835,6 +902,88 @@
     for (var f = 0; f < 3; f++) { n = whole(f, 0.12, f * TALL, (f + 1) * TALL + (f === 2 ? 0.35 : 0)); if (n < best) { best = n; res = { floor: String(f + 1), room: '' }; } }
     return res;
   }
+  // ── Playing with the cars ──
+  function reach(s, px, py) {                             // where this point of the header lands: on a roof, the ground, or the side of the building
+    var r = ray(s, px, py), v = rooms();
+    if (!r || r.d[1] > -1e-4) return null;
+    var g = site(v), a = (2.9 - r.o[1]) / r.d[1], b = -r.o[1] / r.d[1], p = null;
+    for (var i = 0; i <= 70 && !p; i++) {
+      var k = a + (b - a) * i / 70, x = r.o[0] + r.d[0] * k - g.x, y = r.o[1] + r.d[1] * k, z = r.o[2] + r.d[2] * k - g.front, h = landing(v, x, z);
+      if (h >= y - 0.001 || i === 70) p = { x: x, z: z, y: Math.max(0, h), k: k };
+    }
+    return p;
+  }
+  function carAt(s, px, py, coarse) {
+    var v = rooms(), r = v.on && !v.planning ? ray(s, px, py) : null, best = null;
+    if (!r) return null;
+    var g = site(v), one = s.ray.k / (4.49 * 2) * s.h, wall = reach(s, px, py), far = coarse ? 30 : 8;
+    cars.forEach(function (c) {                           // how near the line through this point passes the middle of the car
+      var to = [c.x + g.x - r.o[0], c.y + 0.14 - r.o[1], c.z + g.front - r.o[2]], dd = r.d[0] * r.d[0] + r.d[1] * r.d[1] + r.d[2] * r.d[2], k = (to[0] * r.d[0] + to[1] * r.d[1] + to[2] * r.d[2]) / dd;
+      var off = Math.hypot(to[0] - r.d[0] * k, to[1] - r.d[1] * k, to[2] - r.d[2] * k);
+      if (off < Math.max(0.2 + far / one * 0.5, far / one) && (!best || off < best.off) && !(wall && (k - wall.k) * Math.sqrt(dd) > 0.6)) best = { off: off, car: c };
+    });
+    return best && best.car;
+  }
+  var sound = null;
+  function honk(c) {                                      // short and soft, and only ever after a tap
+    try {
+      var A = window.AudioContext || window.webkitAudioContext;
+      if (!A) return;
+      sound = sound || new A(); if (sound.state === 'suspended') sound.resume();
+      var now = sound.currentTime, out = sound.createGain(), soft = sound.createBiquadFilter();
+      soft.type = 'lowpass'; soft.frequency.value = 1500; out.connect(soft); soft.connect(sound.destination);
+      out.gain.setValueAtTime(0, now);
+      [0, 0.15].forEach(function (d) { out.gain.linearRampToValueAtTime(0.05, now + d + 0.015); out.gain.setValueAtTime(0.05, now + d + 0.08); out.gain.linearRampToValueAtTime(0, now + d + 0.12); });
+      (c.i ? [466, 587] : [349, 440]).forEach(function (f) { var o = sound.createOscillator(); o.type = 'square'; o.frequency.value = f; o.connect(out); o.start(now); o.stop(now + 0.3); });
+    } catch (x) {}
+  }
+  function bubble(text, x, y) {
+    var b = document.createElement('span');
+    b.className = 'bx-beep'; b.textContent = text; b.setAttribute('aria-hidden', 'true'); b.style.left = x + 'px'; b.style.top = y + 'px';
+    explore.host.appendChild(b); setTimeout(function () { b.remove(); }, 900);
+  }
+  var grab = null;                                        // the finger or mouse on a car: { car, pointer, x, y, moved }
+  function carEvent(e) { return !e.target.closest('button, select, input, label, a, .bx-plan, .bx-card'); }
+  function spotOf(e) { var r = explore.host.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+  explore.host.addEventListener('pointerdown', function (e) {
+    if (grab || (e.pointerType === 'mouse' && e.button) || !carEvent(e)) return;
+    var p = spotOf(e), c = carAt(explore, p[0], p[1], e.pointerType !== 'mouse');
+    if (!c) return;
+    e.stopImmediatePropagation();                         // the building stays still
+    grab = { car: c, pointer: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+    explore.over = { car: c.i };
+  }, true);
+  explore.host.addEventListener('touchstart', function (e) { if (grab && e.cancelable) e.preventDefault(); }, { passive: false });      // a car is dragged, not the page
+  window.addEventListener('pointermove', function (e) {
+    if (!grab || e.pointerId !== grab.pointer) return;
+    if (!grab.moved) {
+      if (Math.hypot(e.clientX - grab.x, e.clientY - grab.y) < 7) return;
+      grab.moved = true; grab.car.jump = null; explore.host.classList.add('is-carrying');
+      try { explore.host.setPointerCapture(e.pointerId); } catch (x) {}
+    }
+    var p = spotOf(e), to = reach(explore, p[0], p[1]), g = site(rooms());
+    if (to) grab.car.held = [clamp(to.x, -g.w - 1.4, g.w + 1.4), to.y, clamp(to.z, g.z - g.front - g.d - 1, 4)];
+  });
+  ['pointerup', 'pointercancel'].forEach(function (n) {
+    window.addEventListener(n, function (e) {
+      if (!grab || e.pointerId !== grab.pointer) return;
+      var h = grab, c = h.car, p = spotOf(e); grab = null;
+      explore.far = 99; explore.over = null;              // the click that follows does not open a floor
+      explore.host.classList.remove('is-carrying');
+      if (h.moved) {                                      // let go: it flies on the way it was moving
+        c.held = null; c.rest = 0;
+        var v = Math.hypot(c.vx, c.vz), most = v > 3.2 ? 3.2 / v : 1;
+        c.vx *= most; c.vz *= most; c.vy = 0.5 + Math.min(v, 3.2) * 0.45;
+        if (v > 2) c.rollTo += TAU;
+      } else if (n === 'pointerup') {
+        c.taps++; c.boost = Math.min(5, c.boost + 2.6);
+        if (c.y < 0.5) c.vy = 1.7;
+        if (c.taps % 3 === 0) { c.rollTo += TAU; c.vy = 2.6; }        // every third tap a somersault
+        honk(c); bubble(c.taps % 3 ? 'Beep beep!' : 'Wheee!', p[0], p[1]);
+        try { if (navigator.vibrate) navigator.vibrate(12); } catch (x) {}
+      }
+    });
+  });
   function choose(p) { window.dispatchEvent(new CustomEvent('cl:pick', { detail: p })); }
   function placeLabels(s) {
     var v = rooms(), items = [], open = +v.floor, q = s.ray;
@@ -941,11 +1090,11 @@
     });
   });
   explore.host.addEventListener('pointermove', function (e) {
-    if (e.pointerType !== 'mouse' || carry) return;
-    var b = explore.host.getBoundingClientRect(), h = e.target.closest('button, .bx-card') ? null : hit(explore, e.clientX - b.left, e.clientY - b.top);
-    explore.over = h; explore.host.style.cursor = h && (h.floor || h.room) ? 'pointer' : '';
+    if (e.pointerType !== 'mouse' || carry || grab) return;
+    var b = explore.host.getBoundingClientRect(), free = !e.target.closest('button, .bx-card, .bx-plan'), c = free && carAt(explore, e.clientX - b.left, e.clientY - b.top), h = c ? { car: c.i } : free ? hit(explore, e.clientX - b.left, e.clientY - b.top) : null;
+    explore.over = h; explore.host.style.cursor = c ? 'grab' : h && (h.floor || h.room) ? 'pointer' : '';
   });
-  explore.host.addEventListener('pointerleave', function () { explore.over = null; });
+  explore.host.addEventListener('pointerleave', function () { if (!grab) explore.over = null; });
   window.addEventListener('cl:rooms', function () { measure(explore); });
 
   var raf = 0, then = 0, dead = false;
@@ -968,6 +1117,7 @@
     var tilt = window.clTilt;
     todo.forEach(function (s) {
       s.dt = dt; s.t += dt; s.tap += dt; s.born += dt;
+      if (grab && s === explore) s.vel = 0;               // holds still while a car is in your hand
       s.yaw += s.vel * dt; s.vel *= Math.exp(-2.2 * dt);
       if (s.def.sway || s.def.small || (s.def.explore && +rooms().floor)) s.yaw += (Math.round(s.yaw / TAU) * TAU - s.yaw) * (1 - Math.exp(-1.2 * dt));    // turns back to face you
       var ax = s.aim[0] + (tilt ? tilt.x / 20 : 0), ay = s.aim[1] + (tilt ? tilt.y / 20 : 0), e = 1 - Math.exp(-4 * dt);
@@ -992,5 +1142,10 @@
   }
 
   canvas.addEventListener('webglcontextlost', function () { dead = true; canvas.remove(); root.classList.remove('has-3d'); });
-  window.clScene = { stats: function () { return { scale: scale, parts: list.length, running: !!raf, size: [canvas.width, canvas.height], error: gl.getError() }; }, poke: function () { if (active) poke(active); } };
+  window.clScene = { stats: function () { return { scale: scale, parts: list.length, running: !!raf, size: [canvas.width, canvas.height], error: gl.getError() }; }, poke: function () { if (active) poke(active); },
+    cars: function () {                                   // where the cars are on the header, for checking
+      var q = explore.ray, g = site(rooms()); if (!q) return [];
+      var m = mul(q.VP, q.M);
+      return cars.map(function (c) { var x = c.x + g.x, y = c.y + 0.14, z = c.z + g.front, w = m[3] * x + m[7] * y + m[11] * z + m[15]; return { x: ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w * 0.5 + 0.5) * explore.w, y: (0.5 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w * 0.5) * explore.h, at: [c.x, c.y, c.z].map(function (n) { return +n.toFixed(2); }), boost: +c.boost.toFixed(2), held: !!c.held, away: !!c.jump }; });
+    } };
 })();
