@@ -347,6 +347,39 @@
     if (pop && !pop.contains(e.target)) pop.removeAttribute('open');
   });
 
+  // ── Tables: give every cell its column heading ──────────────────────────────
+  // On narrow screens the CSS turns table rows into stacked cards; each value
+  // then needs its heading beside it. Display only: nothing is read back.
+  var labelQueued = false;
+  function labelTables() {
+    labelQueued = false;
+    var tables = document.querySelectorAll('.viewport-inner table');
+    for (var t = 0; t < tables.length; t++) {
+      var table = tables[t];
+      if (!table.tHead || !table.tHead.rows.length || !table.tBodies.length) continue;
+      var heads = table.tHead.rows[table.tHead.rows.length - 1].cells;
+      var rows = table.tBodies[0].rows;
+      for (var r = 0; r < rows.length; r++) {
+        var cells = rows[r].cells;
+        if (cells.length !== heads.length) continue;      // month headings, expanded detail rows
+        for (var c = 0; c < cells.length; c++) {
+          var text = heads[c].textContent.trim();
+          if (cells[c].getAttribute('data-label') !== text) cells[c].setAttribute('data-label', text);
+        }
+      }
+    }
+  }
+  function queueLabels() {
+    if (labelQueued) return;
+    labelQueued = true;
+    requestAnimationFrame(labelTables);
+  }
+  var tableHost = document.querySelector('.viewport-inner');
+  if (tableHost) {
+    new MutationObserver(queueLabels).observe(tableHost, { childList: true, subtree: true, characterData: true });
+    queueLabels();
+  }
+
   // ── Start ──────────────────────────────────────────────────────────────────
   setTone(activeView());
   playView(document.querySelector('.view-pane.active'), root.classList.contains('has-intro') ? 1.55 : 0.05);

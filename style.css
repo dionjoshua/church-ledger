@@ -1234,3 +1234,159 @@ html.dark-theme .expanded .row-expander { color: #0b0d0b; }
   html.motion-pending .view-pane.active .tile,
   html.motion-pending .view-pane.active .toolbar { opacity: 1; }
 }
+
+
+/* =====================================================================
+   Fit the screen: no sideways scrolling
+   Wide screens get a compact table that fits its tile. Narrow screens
+   turn each row into a small card with the column heading beside every
+   value (headings are copied onto the cells by ui-motion.js).
+   ===================================================================== */
+.view-pane { container: pane / inline-size; }
+.grid-table-container { container: ledger / inline-size; }
+
+/* --- Ledger table, wide --- */
+.excel-grid th, .excel-grid td { padding: 13px 10px; }
+.excel-grid > thead > tr > th:first-child, .excel-grid > tbody > tr > td:first-child:not([colspan]) { padding-left: 16px; padding-right: 4px; width: 34px; }
+.excel-grid > thead > tr > th:last-child, .excel-grid > tbody > tr > td:last-child:not([colspan]) { padding-right: 14px; width: 34px; }
+.excel-grid th { white-space: normal; line-height: 1.25; vertical-align: middle; }
+.excel-grid td[data-col-id="date"] { white-space: normal; min-width: 132px; line-height: 1.35; font-family: var(--font); color: var(--text); }
+.excel-grid td:not([data-col-id="date"]):not([colspan]) { font-variant-numeric: tabular-nums; }
+
+/* Month heading and expanded detail never make the table wider than its tile */
+.month-bracket-row td[colspan] { padding-left: 16px !important; padding-right: 16px !important; }
+.month-bracket-container { position: sticky; left: 16px; width: calc(100cqi - 48px); white-space: normal; }  /* 16px each side + scrollbar */
+.month-tenant-roster { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.month-tenant-card { min-width: 0; }
+.month-tenant-card input, .month-tenant-card select { min-width: 0; max-width: 100%; }
+.sub-ledger-container { position: sticky; left: 0; width: calc(100cqi - 16px); box-sizing: border-box; }
+.sub-ledger-container table { width: 100%; }
+.sub-ledger-container input, .sub-ledger-container select { min-width: 0; max-width: 100%; box-sizing: border-box; }
+@container ledger (max-width: 1040px) {
+  .sub-ledger-panels { grid-template-columns: 1fr; }
+}
+
+/* Expanded detail: its two columns sit side by side only when both have room */
+.collections-pane { flex-wrap: wrap; }
+.collections-col-left, .collections-col-right { flex: 1 1 400px !important; min-width: 0; max-width: 100%; }
+.sub-panel { min-width: 0; overflow: hidden; }
+
+/* Cell headings (hidden until rows are stacked) */
+td[data-label]::before { content: none; }
+
+/* --- Ledger table, stacked: one card per Sunday --- */
+@container pane (max-width: 1000px) {
+  .grid-table-container { max-height: none; min-height: 0; overflow: visible; }
+  .excel-grid, .excel-grid > tbody { display: block; width: 100%; }
+  .excel-grid > thead { display: none; }
+  .excel-grid > tbody > tr { display: block; }
+  .excel-grid > tbody > tr > td[colspan] { display: block; }
+  .excel-grid > tbody > tr[data-date-key] {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+    gap: 12px 14px;
+    padding: 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .excel-grid > tbody > tr[data-date-key] > td {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    width: auto;
+    padding: 0;
+    border: none;
+    white-space: nowrap;
+    font-size: 13.5px;
+  }
+  .excel-grid > tbody > tr[data-date-key] > td[data-label]:not([data-label=""])::before {
+    content: attr(data-label);
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    white-space: normal;
+  }
+  .excel-grid > tbody > tr[data-date-key] > td[data-col-id="date"] { grid-column: 1 / -1; min-width: 0; min-height: 28px; justify-content: center; padding: 0 40px 0 38px; font-size: 15.5px; font-weight: 700; white-space: normal; }
+  .excel-grid > tbody > tr[data-date-key] > td[data-col-id="date"]::before { content: none !important; }
+  .excel-grid > tbody > tr[data-date-key] > td:first-child { position: absolute; left: 16px; top: 13px; width: auto; padding: 0; }
+  .excel-grid > tbody > tr[data-date-key] > td:last-child { position: absolute; right: 14px; top: 12px; width: auto; padding: 0; }
+  .excel-grid > tbody > tr[data-date-key] > td.col-balance { background: transparent; color: var(--brand-line); }
+  .month-bracket-container { position: static; width: auto; }
+  .sub-ledger-container { position: static; width: auto; }
+}
+
+/* --- Rooms and Governance tables --- */
+.table-scroll { overflow-x: visible; }
+.settings-table input[type="text"], .settings-table input[type="number"], .roster-table input { min-width: 0; box-sizing: border-box; }
+@container pane (max-width: 900px) {
+  .settings-table th, .roster-table th { padding: 0 10px; }
+  .settings-table td, .roster-table td { padding: 12px 10px; }
+}
+@container pane (max-width: 700px) {
+  .settings-table, .settings-table > tbody, .roster-table, .roster-table > tbody { display: block; width: 100%; }
+  .settings-table > thead, .roster-table > thead { display: none; }
+  .settings-table > tbody > tr, .roster-table > tbody > tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px 14px;
+    padding: 16px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .settings-table > tbody > tr:last-child, .roster-table > tbody > tr:last-child { border-bottom: none; }
+  .settings-table > tbody > tr > td, .roster-table > tbody > tr > td {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    overflow-wrap: anywhere;
+  }
+  .settings-table > tbody > tr > td[colspan], .roster-table > tbody > tr > td[colspan] { grid-column: 1 / -1; }
+  .settings-table > tbody > tr > td:first-child, .roster-table > tbody > tr > td:first-child { grid-column: 1 / -1; font-weight: 700; }
+  .settings-table > tbody > tr > td[data-label]:not([data-label=""])::before,
+  .roster-table > tbody > tr > td[data-label]:not([data-label=""])::before {
+    content: attr(data-label);
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .settings-table td input, .roster-table td input, .settings-table td select, .roster-table td select { width: 100%; max-width: none; }
+}
+
+/* --- Expanded detail on phones --- */
+@container pane (max-width: 700px) {
+  .sub-ledger-tabs { display: flex; align-self: stretch; border-radius: 22px; }
+  .sub-tab-btn { flex: 1 1 0; height: auto; min-height: 38px; padding: 7px 10px; white-space: normal; line-height: 1.25; border-radius: 18px; }
+  .sub-outgoings-table, .sub-outgoings-table > tbody { display: block; width: 100%; }
+  .sub-outgoings-table > thead { display: none; }
+  .sub-outgoings-table > tbody > tr { display: grid; grid-template-columns: 96px minmax(0, 1fr) 34px; gap: 6px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .sub-outgoings-table > tbody > tr > td { display: block; min-width: 0; padding: 0 !important; border: none; overflow: hidden; }
+  .sub-outgoings-table > tbody > tr > td:first-child, .sub-outgoings-table > tbody > tr > td[colspan] { grid-column: 1 / -1; }
+  .sub-outgoings-table td input[type="text"], .sub-outgoings-table td input[type="number"] { width: 100% !important; max-width: none !important; box-sizing: border-box; }
+  .sub-outgoings-table td > * { max-width: 100%; box-sizing: border-box; }
+}
+
+/* --- Tabs and top bar never run off the edge --- */
+.nav-list { min-width: 0; }
+.nav-item { min-width: 0; }
+@media (max-width: 760px) {
+  .nav-item { flex: 1 1 auto; overflow: hidden; }
+  .nav-item, .nav-item.active { padding-left: 6px; padding-right: 6px; }
+}
+@media (max-width: 420px) {
+  .nav-item::after { font-size: 12.5px; }
+}
+@media (max-width: 1000px) {
+  .app-titlebar { gap: 8px; }
+  .brand-name { display: none; }
+  .title-slot { min-width: 0; }
+}
