@@ -41,9 +41,9 @@ window.ClToys = function (K) {
   function face(mood, r, gap, look, t, o) {
     o = o || {};
     var i, col = o.col || INK, my = -r * (o.drop || 1.75), shut = (t * 0.31 + (o.seed || 0) * 0.37) % 1 < 0.035, L = look || [0, 0];
-    if (mood === 'cool') {
+    if (mood === 'cool' && !o.only) {
       part(bar, 0, 0, r * 0.5, gap + r * 1.25, r * 1.3, r * 1.2, INK, GLOSS, true); part(bar, -gap, -r * 0.5, r * 0.5, r, r * 2.6, r * 1.1, INK, GLOSS, true); part(bar, gap, -r * 0.5, r * 0.5, r, r * 2.6, r * 1.1, INK, GLOSS, true);
-    } else for (i = -1; i <= 1; i += 2) {
+    } else for (i = o.only ? 2 : -1; i <= 1; i += 2) {        // only: just the mouth
       push(); move(i * gap, 0, 0);
       if (mood === 'love') { var k = r * (1.25 + 0.18 * sin(t * 9)); part(heart, 0, 0, r * 0.4, k, k, k, RED, GLOSS, true); }
       else if (mood === 'happy' || (mood === 'calm' && shut && o.smiley)) { push(); move(0, r * 0.25, r * 0.5); rz(PI); size(r * 0.85, r * 0.95, r); draw(arc, col, MATTE, true); pop(); }
@@ -108,7 +108,7 @@ window.ClToys = function (K) {
   var sound = null, quiet = keep('cl_quiet') === 1;
   function keep(key, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem(key)); localStorage.setItem(key, JSON.stringify(v)); } catch (x) {} return null; }
   function tone(notes, kind, each, o) {                   // notes: [pitch] or [[from, to]]
-    if (quiet || performance.now() - T.touched > 6000) return;        // nothing makes a sound on its own
+    if (quiet || (performance.now() - T.touched > 6000 && !(o && o.free))) return;        // nothing makes a sound on its own (free: music somebody started)
     try {
       var A = window.AudioContext || window.webkitAudioContext; if (!A) return;
       sound = sound || new A(); if (sound.state === 'suspended') sound.resume();
@@ -133,7 +133,38 @@ window.ClToys = function (K) {
     ['apples', 'Apple rain', 'Bend the apple tree and let go'], ['hog', 'Fruit salad', 'The hedgehog loves what falls off the tree'], ['liftoff', 'Lift-off', 'There is a rocket behind the building'], ['robot', 'Robot dance', 'The robot knows three dances'], ['mole', 'Got you', 'Somebody pops up in the garden'], ['mole5', 'Quick hands', 'Catch the mole five times'], ['treasure', 'X marks the spot', 'Dig where the cross is'], ['crown', 'Your majesty', 'Hold a friend, then open the treasure'],
     ['sheep', 'Counting sheep', 'Count her five times'], ['wool', 'Fresh haircut', 'Pull the sheep by her wool'], ['whale', 'What is in the tank?', 'Knock on the blue water tank'], ['song', 'Dawn chorus', 'Tap the three birds one after another'], ['ride', 'Hitchhiker', 'Honk at a car with a passenger on the roof'], ['kite', 'Loop the loop', 'Pull the kite far and let go'], ['rain', 'Rain, rain', 'Tickle the cloud'], ['thunder', 'Storm brewing', 'Annoy the cloud'], ['rainbow', 'Over the rainbow', 'Rain first, then wake the sun'],
     ['shades', 'Too cool', 'The sun has an accessory'], ['gift', 'Special delivery', 'The hot-air balloon carries something'], ['giftall', 'Every present', 'Open six different presents'], ['butterfly', 'Gentle hands', 'Hold somebody still and wait for a visitor'], ['ufo', 'We come in peace', 'Watch the sky for a while'], ['beam', 'Taken', 'Tap the visitors'], ['piano', 'Zebra piano', 'The crossing is not only for crossing'], ['tune', 'Encore', 'Play the crossing from one side to the other'],
-    ['coin', 'Dizzy money', 'Spin the model on another page really fast'], ['pop', 'Bubble popper', 'Pop ten of the little shapes drifting across a page'], ['town', 'Whole town', 'Tap the little town at the end of a page']
+    ['coin', 'Dizzy money', 'Spin the model on another page really fast'], ['pop', 'Bubble popper', 'Pop ten of the little shapes drifting across a page'], ['town', 'Whole town', 'Tap the little town at the end of a page'],
+    ['plant','Green fingers','Overview: plant something on your planet'],
+    ['mix','Good neighbours','Overview: plant two things right beside each other'],
+    ['mix4','Matchmaker','Overview: find four different pairs'],
+    ['moon','New moon','Overview: pull something off the planet'],
+    ['meteor','Look out!','Overview: keep watching your planet'],
+    ['fastday','A very short day','Overview: spin the planet as hard as you can'],
+    ['crowd30','Standing room only','Overview: thirty things on one planet'],
+    ['band','First hit','Ledger: start the band'],
+    ['newsong','Songwriter','Ledger: ask for a new song'],
+    ['choir','Full choir','Ledger: wake a whole column of beads'],
+    ['solo','Solo!','Ledger: press one singer and hold still'],
+    ['tuner','Perfect pitch','Ledger: slide a singer up and down'],
+    ['knock','Who is there?','Rents: knock on a door'],
+    ['door1','Come in','Rents: open a door'],
+    ['door5','Nosy neighbour','Rents: look behind five doors'],
+    ['door25','Knows everybody','Rents: look behind twenty-five doors'],
+    ['comeout','Fresh air','Rents: pull somebody out of their house'],
+    ['wrong','Wrong house','Rents: some doors are better left shut'],
+    ['faraway','The other end','Rents: the street is longer than you think'],
+    ['checkin','Front desk','Hotel: ring the bell'],
+    ['guest10','Fully booked','Hotel: welcome ten guests'],
+    ['loved','Perfect host','Hotel: find a gift that a guest loves'],
+    ['hated','Awkward','Hotel: find a gift that a guest hates'],
+    ['potion','Side effects','Hotel: somebody should not drink that'],
+    ['nightshift','Night shift','Hotel: ask the moon'],
+    ['law','Order, order','Governance: call a vote'],
+    ['lobby','Change of heart','Governance: change somebody’s vote'],
+    ['law3','Rule of three','Governance: three laws at the same time'],
+    ['duckrain','Quack','Governance: one law has feathers'],
+    ['stretch','Flexible member','Governance: pull an arch as far as it goes'],
+    ['repeal','Anarchy','Governance: get rid of every law']
   ];
   var found = {}; (keep('cl_finds') || []).forEach(function (id) { found[id] = 1; });
   function count() { return SECRETS.filter(function (s) { return found[s[0]]; }).length; }
@@ -568,6 +599,9 @@ window.ClToys = function (K) {
     if (v > 1.6) { c.spin = c.id === 'cat' ? 0 : v * 4; feel(c, c.brave ? 'happy' : 'scared', 2); c.said = -9; say(c, from(c, 'throw', 'Waaaah!|Wheeeee!|I can flyyy|Incoming!')); tone([[500, 1100]], 'sine', 0.3); thrown++; }
   };
   T.riders = function (car) { return all.filter(function (c) { return c.sit !== undefined && !c.fly && (perches()[c.sit] || {}).car === car; }); };
+  T.invite = function (c) { if (!c || c.held || c.mood === 'mad') return; c.idleFor = 0; hop(c, 1.5); feel(c, 'happy', 1.6); c.sv += 5; say(c, from(c, 'psst', 'Psst!|Over here!|Pick me up!|Hold me still|Throw me!|Poke me|Bored. You?|Boo!|Catch me|Is that a thumb?')); };
+  T.tone = tone; T.face = face;
+  T.kit = { part: part, stick: stick, dot: dot, ball: ball, cone: cone, tube: tube, bar: bar, cube: cube, arc: arc, heart: heart, burst: burst, clear: function () { bits.length = 0; }, bits: function (dt, z) { var a = Z, b = T.cam; Z = z; T.cam = 0; drawBits(dt); Z = a; T.cam = b; } };
   T.inWay = function (car) { return all.some(function (c) { return !c.none && !c.pin && !c.held && !c.leap && !c.gone && c.sit === undefined && c.y < 0.25 && Math.abs(c.z - car.z) < 0.22 && (c.x - car.x) * car.way > 0 && (c.x - car.x) * car.way < 0.6 * car.big; }); };
   T.pressKeys = function (car) { KEYS.forEach(function (_, i) { var c = by['key' + i], on = Math.abs(car.x) < 0.22 && Math.abs(c.z - car.z) < 0.12 && car.y < 0.1; if (on && !car['k' + i]) c.lit = 0.8; car['k' + i] = on; }); };
   return T;

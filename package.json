@@ -50,6 +50,7 @@
       "xlsx.full.min.js",
       "ui-motion.js",
       "ui-3d-toys.js",
+      "ui-3d-play.js",
       "ui-3d.js",
       "ui-alive.js",
       "vendor/**/*"

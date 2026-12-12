@@ -210,13 +210,30 @@
     });
   }
 
-  // Tilting an Android phone shifts the header art a little (iPhones ask permission, so they skip it)
-  if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission !== 'function') {
+  // Tilting the phone or tablet moves the header, and shaking it shakes whatever is in there.
+  // iPhones and iPads only allow this after a tap on a button, which every open toy offers
+  var asks = window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function', allowed = !asks;
+  window.clMotion = {
+    needs: function () { return !!asks && !allowed; },
+    ask: function () {
+      var two = [DeviceOrientationEvent.requestPermission()];
+      if (window.DeviceMotionEvent && DeviceMotionEvent.requestPermission) two.push(DeviceMotionEvent.requestPermission());
+      return Promise.all(two).then(function (r) { if (r[0] === 'granted') allowed = true; return allowed; }, function () { return false; });
+    }
+  };
+  if (window.DeviceOrientationEvent) startMotion();          // some browsers ask but share anyway, so always listen
+  function startMotion() {
+    var jolts = 0, lastJolt = 0, lastShake = 0, was = null;
+    window.addEventListener('devicemotion', function (e) {
+      var a = e.accelerationIncludingGravity, t = performance.now(); if (!a || a.x === null || document.hidden) return;
+      if (was && Math.abs(a.x - was[0]) + Math.abs(a.y - was[1]) + Math.abs(a.z - was[2]) > 22 && t - lastJolt > 70) { jolts = t - lastJolt < 500 ? jolts + 1 : 1; lastJolt = t; if (jolts >= 4 && t - lastShake > 1800) { lastShake = t; jolts = 0; window.dispatchEvent(new CustomEvent('cl:shake')); } }
+      was = [a.x, a.y, a.z];
+    });
     var tilt = window.clTilt = { x: 0, y: 0 }, base = null;
     var gx = gsap.quickTo(tilt, 'x', { duration: 0.8, ease: 'power3.out', onUpdate: function () { if (activePane) { var b = activePane.querySelector('.band-art'); if (b) { b.style.setProperty('--gx', tilt.x.toFixed(1) + 'px'); b.style.setProperty('--gy', tilt.y.toFixed(1) + 'px'); } } } });
     var gy = gsap.quickTo(tilt, 'y', { duration: 0.8, ease: 'power3.out' });
     window.addEventListener('deviceorientation', function (e) {
-      if (e.gamma === null || document.hidden || viewport.scrollTop > 420) return;
+      if (e.gamma === null) return; allowed = true; if (document.hidden || viewport.scrollTop > 420) return;
       if (!base) base = { g: e.gamma, b: e.beta };
       base.g += (e.gamma - base.g) * 0.01; base.b += (e.beta - base.b) * 0.01;       // settles to however it is held
       gx(Math.max(-26, Math.min(26, (e.gamma - base.g) * 1.3)));
@@ -483,6 +500,20 @@
   }, { passive: true });
   function dim() { if (lit) { lit.classList.remove('is-lit'); if (lit.matches(TILTS)) { lit.style.setProperty('--rx', 0); lit.style.setProperty('--ry', 0); } lit = null; } }
   document.addEventListener('pointerup', function (e) { if (e.pointerType !== 'mouse') setTimeout(dim, 260); });
+  // Without a mouse, the tile in the middle of the screen lights up while scrolling
+  if (window.matchMedia('(hover: none)').matches) {
+    var glowQueued = false, glowing = null;
+    viewport.addEventListener('scroll', function () {
+      if (glowQueued) return; glowQueued = true;
+      requestAnimationFrame(function () {
+        glowQueued = false; var mid = window.innerHeight * 0.48, best = null, off = 130;
+        all('.view-pane.active .rent-card, .view-pane.active .fixed-reserves, .view-pane.active .tile, .view-pane.active .telemetry-card.stat').forEach(function (t) { var r = t.getBoundingClientRect(), d = Math.abs(r.top + r.height / 2 - mid); if (r.height < window.innerHeight * 0.7 && d < off) { off = d; best = t; } });
+        if (best === glowing) { if (best) { best.style.setProperty('--my', (mid - best.getBoundingClientRect().top).toFixed(0) + 'px'); } return; }
+        if (glowing) glowing.classList.remove('is-lit'); glowing = best;
+        if (best) { best.style.setProperty('--mx', '50%'); best.classList.add('is-lit'); if (best.matches('.telemetry-card.stat')) play(best, [{ scale: '1' }, { scale: '1.018' }, { scale: '1' }], 520, OUT, 0); }
+      });
+    }, { passive: true });
+  }
   document.addEventListener('pointercancel', dim);
   document.addEventListener('pointerout', function (e) { var t = e.target.closest && e.target.closest(TILTS); if (t && !t.contains(e.relatedTarget)) { t.style.setProperty('--rx', 0); t.style.setProperty('--ry', 0); } });
 
