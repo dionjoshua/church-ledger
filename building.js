@@ -11,7 +11,7 @@
   var DEFAULT_URL = 'https://church-ledger-e11f1-default-rtdb.asia-southeast1.firebasedatabase.app';
   var TRANSFER_COLUMN = 'buildingTransfer';
   var KINDS = { shop: 'Shop', room: 'Long-term room', hotel: 'Hotel room', church: 'Used by the church' };
-  var FLOORS = { '1': '1st floor', '2': '2nd floor', '3': '3rd floor' };
+  var FLOORS = { '1': 'Ground floor', '2': '1st floor', '3': '2nd floor' };   // saved as 1, 2, 3 from the bottom
   var COSTS = { landlord: 'Landlord rent', electricity: 'Electricity', water: 'Water', cleaning: 'Cleaning & laundry', repairs: 'Repairs', staff: 'Staff', supplies: 'Hotel supplies', other: 'Other' };
 
   var bldRoot = document.getElementById('bld-root');
@@ -185,6 +185,7 @@
   // ── Building page ──────────────────────────────────────────────────────────
   function renderBuilding() {
     var addBtn = document.getElementById('bld-add-unit');
+    renderExplorer();
     if (!store || !ready()) {
       addBtn.style.display = 'none';
       legacy.style.display = '';
@@ -201,6 +202,82 @@
     }).join('') + '</div>' + (tab === 'before' ? '' : stepper('month', monthName(month))) + '</div>' +
       (tab === 'units' ? unitsHtml() : tab === 'account' ? accountHtml() : '<p class="bld-hint bld-before">These rooms belong to the church ledger, up to ' + esc(monthName(C.addMonths(S().settings.startMonth, -1))) + '. Changing a rent here also changes past months already marked paid.</p>'));
   }
+
+  // ── The building you can walk through ──────────────────────────────────────
+  // This part decides what is selected and what each room says. ui-3d.js draws it
+  // and reports taps back; without 3D the floor buttons and the card still work.
+  var explorer = document.getElementById('bld-explorer'), spot = { floor: '', unit: '' };
+  function roomInfo(u) {
+    var s = S(), day = C.today(), id = 'data-id="' + esc(u.id) + '"', edit = btn('edit-unit', 'Edit', id);
+    if (u.kind === 'church') return { state: 'church', word: 'Church', who: 'Used by the church', acts: edit };
+    if (u.kind === 'hotel') {
+      var mine = C.list(s.bookings).filter(function (b) { return b.unitId === u.id && b.status !== 'cancelled' && !b.leftOn && (b.arrived || b.out > day); }).sort(function (a, b) { return a.in < b.in ? -1 : 1; });
+      var b = mine.filter(function (x) { return x.arrived || x.in <= day; })[0], next = mine.filter(function (x) { return x !== b; })[0];
+      var after = next ? 'Next: ' + next.guest + ', ' + dayName(next.in) : '';
+      if (!b) return { state: 'free', word: 'Free', who: 'Free tonight', money: cash(u.rate) + ' a night', note: after, acts: btn('new-booking', 'Book this room', 'data-unit="' + esc(u.id) + '" data-date="' + day + '"', 'btn-primary') + edit };
+      var owes = C.bookingOwed(s, b);
+      return { state: !b.arrived ? 'part' : owes > 0 ? 'owe' : 'ok', word: b.arrived ? 'Staying' : 'Arriving', who: b.guest, money: owes > 0 ? 'Owes ' + cash(owes) : 'Fully paid', owes: owes > 0, note: 'Until ' + dayName(b.out) + (after ? '. ' + after : ''), acts: quickAction(b, day) + btn('booking', 'Open booking', 'data-id="' + esc(b.id) + '"') };
+    }
+    var t = C.tenancyFor(s, u.id, month);
+    if (!t) return { state: 'empty', word: 'Empty', who: 'Nobody here in ' + monthName(month, true), money: u.rate ? 'Asking ' + cash(u.rate) + ' a month' : '', acts: btn('add-tenant', 'Add tenant', id, 'btn-primary') + edit };
+    var due = C.rentDue(s, t, month), paid = C.rentPaid(s, t.id, month), left = C.money(Math.max(0, due - paid)), old = month < s.settings.startMonth;
+    var total = C.rentOwed(s, t, C.monthOf(C.today()));
+    return { state: old || left === 0 ? 'ok' : paid > 0 ? 'part' : 'owe', word: old ? 'In church ledger' : left === 0 ? 'Paid' : paid > 0 ? 'Part paid' : 'Not paid', who: t.tenant,
+      money: left > 0 ? cash(left) + ' left for ' + monthName(month, true) : old ? '' : cash(due) + ' for ' + monthName(month, true), owes: left > 0,
+      note: total > 0 && total !== left ? 'Owes ' + cash(total) + ' in total up to now' : '',
+      acts: (left > 0 ? btn('pay-rent', 'Record rent', 'data-id="' + esc(t.id) + '" data-month="' + month + '"', 'btn-primary') : '') + btn('tenancy', 'Open tenant', 'data-id="' + esc(t.id) + '"') + edit };
+  }
+  // Before the building is set up, the rooms in the church ledger stand on the top floor (only read, never changed)
+  function oldRooms() {
+    var rates = (db && db.settings && db.settings.tenantRates) || {};
+    return Object.keys(rates).map(function (id, i) { return { id: 'old_' + id, old: id, name: 'Room ' + (i + 1), kind: 'room', floor: '3', rate: rates[id] }; });
+  }
+  function oldInfo(u, setup) {
+    var names = (db.settings && db.settings.tenantNames) || {}, t = ((db.months && db.months[month] && db.months[month].tenants) || {})[u.old], paid = !!(t && t.paid);
+    return { state: paid ? 'ok' : 'owe', word: paid ? 'Paid' : 'Not paid', who: names[u.old] || 'No name yet', money: cash(u.rate) + ' for ' + monthName(month, true), owes: !paid, note: 'From the church ledger.', acts: setup };
+  }
+  function renderExplorer() {
+    var up = ready(), on = !up || tab === 'units', all = up ? units() : oldRooms(), info = {};
+    var setup = !up && store && store.status.loaded ? btn('setup', 'Set up the building', '', 'btn-primary') : '';
+    explorer.parentNode.classList.toggle('is-explorer', on);
+    var unit = all.filter(function (u) { return u.id === spot.unit; })[0];
+    if (!unit) spot.unit = ''; else spot.floor = String(unit.floor);
+    all.forEach(function (u) { info[u.id] = up ? roomInfo(u) : oldInfo(u, setup); });
+    var onFloor = function (f) { return all.filter(function (u) { return String(u.floor) === f; }); };
+
+    paint(explorer.querySelector('.bx-floors'), [['', 'Whole building']].concat(Object.keys(FLOORS).reverse().map(function (f) { return [f, FLOORS[f]]; })).map(function (f) {
+      return '<button type="button" class="bx-floor' + (spot.floor === f[0] ? ' is-on' : '') + '" data-act="floor" data-floor="' + f[0] + '" aria-pressed="' + (spot.floor === f[0]) + '">' + esc(f[1]) + '</button>';
+    }).join(''));
+
+    var card, dot = function (i) { return '<i class="bx-dot is-' + i.state + '"></i>'; }, acts = function (h) { return h ? '<div class="bld-acts">' + h + '</div>' : ''; };
+    if (unit) {
+      var r = info[unit.id];
+      card = '<button type="button" class="bx-back" data-act="floor" data-floor="' + esc(unit.floor) + '">‹ ' + esc(FLOORS[unit.floor] || 'Back') + '</button><div class="bx-name">' + esc(unit.name) + '</div><p class="bx-kind">' + dot(r) + esc(KINDS[unit.kind]) + (r.state === 'church' ? '' : ' · ' + esc(r.word)) + '</p>' +
+        '<p class="bx-who">' + esc(r.who) + '</p>' + (r.money ? '<p class="bx-money' + (r.owes ? ' is-owed' : '') + '">' + esc(r.money) + '</p>' : '') + (r.note ? '<p class="bx-note">' + esc(r.note) + '</p>' : '') + acts(r.acts);
+    } else if (spot.floor) {
+      var here = onFloor(spot.floor);
+      card = '<div class="bx-name">' + esc(FLOORS[spot.floor]) + '</div>' + (here.length
+        ? '<div class="bx-chips">' + here.map(function (u) { return '<button type="button" class="bx-chip" data-act="room" data-id="' + esc(u.id) + '">' + dot(info[u.id]) + '<b>' + esc(u.name) + (/^(empty|free|church)$/.test(info[u.id].state) ? '' : '<small>' + esc(info[u.id].who) + '</small>') + '</b><span>' + esc(info[u.id].word) + '</span></button>'; }).join('') + '</div>'
+        : '<p class="bx-note">' + (up ? 'Nothing on this floor yet.' : 'Set up the building to add the shops and rooms on this floor.') + '</p>') + acts(up ? btn('add-unit', 'Add to this floor', '', here.length ? '' : 'btn-primary') : setup);
+    } else if (up && all.length) {
+      var s = S(), now = C.monthOf(C.today()), used = all.filter(function (u) { return ['empty', 'free'].indexOf(info[u.id].state) < 0; }).length;
+      var rent = C.money(C.list(s.tenancies).reduce(function (a, t) { return a + C.rentOwed(s, t, now); }, 0));
+      card = '<div class="bx-name">Whole building</div><p class="bx-who">' + used + ' of ' + all.length + ' in use</p><p class="bx-money' + (rent > 0 ? ' is-owed' : '') + '">' + (rent > 0 ? cash(rent) + ' rent still owed' : 'All rent is paid') + '</p><p class="bx-note">Tap a floor to look inside.</p>';
+    } else {
+      card = '<div class="bx-name">Your building</div><p class="bx-note">' + (up ? 'Add your shops and rooms and they appear in the building.' : !store || (!store.status.loaded && !store.status.error) ? 'Loading your rooms…' : !store.status.loaded ? 'Can’t reach the building records. Check the internet connection.' : 'Your current rooms are on the top floor. Tap a floor to look inside, or set up the building to add shops and hotel rooms.') + '</p>' +
+        acts(up ? btn('add-unit', 'Add shop or room', '', 'btn-primary') : setup);
+    }
+    paint(explorer.querySelector('.bx-card'), card);
+
+    window.clRooms = { on: on, floor: spot.floor, room: spot.unit, floors: Object.keys(FLOORS).map(function (f) {
+      return { id: f, name: FLOORS[f], rooms: onFloor(f).map(function (u) { return { id: u.id, name: u.name, kind: u.kind, state: info[u.id].state, word: info[u.id].word }; }) };
+    }) };
+    window.dispatchEvent(new Event('cl:rooms'));
+  }
+  window.addEventListener('cl:pick', function (e) {       // a tap on the 3D building
+    spot = { floor: e.detail.floor || '', unit: e.detail.room || '' };
+    renderExplorer();
+  });
 
   function unitsHtml() {
     var s = S(), all = units(), now = C.monthOf(C.today()), due = 0, paid = 0;
@@ -238,7 +315,8 @@
   }
 
   function openUnit(id, presetKind) {
-    var u = id ? get('units', id) : { kind: presetKind || 'shop', floor: presetKind === 'hotel' ? '2' : '1', name: '', rate: '' };
+    var at = (currentView === 'tenants' && spot.floor) || (presetKind === 'hotel' ? '2' : '1');
+    var u = id ? get('units', id) : { kind: presetKind || (at === '1' ? 'shop' : 'room'), floor: at, name: '', rate: '' };
     openModal(id ? 'Edit ' + u.name : 'Add shop or room', form(
       field('What is it?', '<select name="kind">' + options(KINDS, u.kind) + '</select>') +
       '<div class="bld-two">' + field('Name or number', '<input name="name" value="' + esc(u.name) + '" placeholder="e.g. Shop 1" required maxlength="40">') + field('Floor', '<select name="floor">' + options(FLOORS, u.floor) + '</select>') + '</div>' +
@@ -691,6 +769,8 @@
     'month': function (e) { month = C.addMonths(month, +e.dataset.n); render(); },
     'cal': function (e) { calStart = C.addDays(calStart, +e.dataset.n * 7); render(); },
     'cal-today': function () { calStart = C.today(); render(); },
+    'floor': function (e) { spot = { floor: e.dataset.floor, unit: '' }; renderExplorer(); },
+    'room': function (e) { spot.unit = e.dataset.id; renderExplorer(); },
     'add-unit': function (e) { openUnit(null, e.dataset.kind); },
     'edit-unit': function (e) { openUnit(e.dataset.id); },
     'remove-unit': function (e) {
@@ -767,7 +847,7 @@
     var el = e.target.closest ? e.target.closest('[data-act]') : null;
     if (el && ACTIONS[el.dataset.act]) ACTIONS[el.dataset.act](el);
   }
-  [bldRoot, hotelRoot, modal].forEach(function (n) { n.addEventListener('click', onClick); });
+  [bldRoot, hotelRoot, modal, explorer].forEach(function (n) { n.addEventListener('click', onClick); });
   document.getElementById('modal-building-close-x').addEventListener('click', closeModal);
   document.getElementById('bld-add-unit').addEventListener('click', function () { openUnit(null); });
   document.getElementById('hotel-add-booking').addEventListener('click', function () { openBookingForm(null); });

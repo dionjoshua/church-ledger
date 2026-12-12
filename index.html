@@ -279,6 +279,12 @@
               <button class="btn btn-band" id="bld-add-unit" style="display:none;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span class="roll"><span data-t="Add shop or room">Add shop or room</span></span></button>
             </div>
             <h1 class="view-title" data-split>Building</h1>
+            <!-- The building you can walk through: building.js fills it, ui-3d.js draws it -->
+            <div class="bx" id="bld-explorer">
+              <div class="bx-view"></div>
+              <div class="bx-floors" role="group" aria-label="Floor"></div>
+              <div class="bx-card" aria-live="polite"></div>
+            </div>
           </div>
 
           <!-- Filled in by building.js -->
