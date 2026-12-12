@@ -1,7 +1,7 @@
 /* ==========================================================================
    CHURCH LEDGER — design system v5 "Spine"
    Colour-blocked and type-led. Every page owns a colour (lime, cobalt,
-   tangerine, sun) that floods its band, the spine and the controls.
+   tangerine, sun) that fills its band, its folder tab and the controls.
    Flat colour only: no gradients, glows or glass.
    One variable typeface (Bricolage Grotesque) whose width axis is animated.
    Visual layer only — every class / id the app logic relies on is kept.
@@ -97,7 +97,7 @@ html.dark-theme {
 
 /* ---------- Page colours ("tones") ----------
    --field     the page's colour field          --on-field  text that sits on it
-   --field-2   a shade for the band artwork     --deep      the spine behind the nav
+   --field-2   a shade for the band artwork     --deep      the darkest shade of the hue
    --brand     the same hue, tuned to be readable on neutral surfaces          */
 .tone-lime      { --field: #b8f15f; --field-2: #a2de45; --on-field: #10301c; --deep: #10301c; --brand: #1c7c3f; }
 .tone-cobalt    { --field: #2f54ff; --field-2: #2242e2; --on-field: #ffffff; --deep: #0a1440; --brand: #2f54ff; }
@@ -213,93 +213,61 @@ html.theme-fading, html.theme-fading *, html.theme-fading *::before {
 }
 
 /* ---------- Shell ---------- */
-.app { display: flex; height: 100vh; height: 100dvh; }
+.app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 
-/* ---------- Spine ---------- */
-.spine {
-  position: relative;
-  z-index: 40;
-  width: 76px;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-  padding: 16px 0;
-  background: var(--deep);
-  transition: background-color 0.8s var(--ease);
-  -webkit-app-region: drag;
-}
-.brand-mark { width: 42px; height: 42px; border-radius: 13px; }
-.spine-nav { flex: 1; display: flex; align-items: center; min-height: 0; }
-.nav-list { position: relative; display: flex; flex-direction: column; gap: 6px; }
-.nav-indicator {
-  position: absolute;
-  left: 0;
+/* ---------- Folder tabs (navigation) ----------
+   Like the divider tabs of a ledger binder: every page has a tab in its own
+   colour. The current page's tab stands tall and joins the colour band below;
+   the others sit lower, tucked behind it. */
+.tabs {
+  position: sticky;
   top: 0;
-  width: 100%;
-  height: 0;
-  border-radius: 16px;
-  background: var(--field);
-  opacity: 0;
-  pointer-events: none;
-  transition: background-color 0.6s var(--ease);
+  z-index: 30;
+  height: 60px;
+  padding-top: 8px;
+  overflow: hidden;                 /* clips the tucked-down part of resting tabs */
+  background: var(--bg);
 }
+.nav-list { display: flex; align-items: flex-end; gap: 6px; height: 100%; }
 .nav-item {
   position: relative;
-  z-index: 1;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 12px;
-  width: 48px;
-  padding: 20px 0;
+  gap: 10px;
+  height: 52px;
+  padding: 0 24px 4px 20px;
   border: none;
-  border-radius: 16px;
-  background: none;
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
-  font-size: 0;                       /* the app's own label text stays for screen readers */
-  color: rgba(255, 255, 255, 0.55);
+  border-radius: 20px 20px 0 0;
+  background: var(--tab);
+  color: var(--on-tab);
+  font-size: 0;                     /* the app's own label text stays for screen readers */
   white-space: nowrap;
-  transition: color 0.35s var(--ease);
-  -webkit-app-region: no-drag;
+  transform: translateY(14px);
+  transition: transform 0.55s var(--spring), padding 0.45s var(--ease);
 }
+.nav-item[data-view="dashboard"]  { --tab: #b8f15f; --on-tab: #10301c; }
+.nav-item[data-view="grid"]       { --tab: #2f54ff; --on-tab: #ffffff; }
+.nav-item[data-view="tenants"]    { --tab: #ff6b3a; --on-tab: #2b0b00; }
+.nav-item[data-view="governance"] { --tab: #ffd034; --on-tab: #2a2000; }
 .nav-item svg { display: none; }
-.nav-item::before { content: attr(data-n); font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.08em; opacity: 0.65; }
+.nav-item::before { content: attr(data-n); font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.08em; opacity: 0.7; }
 .nav-item::after {
   content: attr(data-label);
-  font-size: 15px;
-  font-weight: 700;
-  font-stretch: 88%;
-  letter-spacing: 0.01em;
-  transition: font-stretch 0.5s var(--ease), letter-spacing 0.5s var(--ease);
+  font-size: 15.5px;
+  font-weight: 750;
+  font-stretch: 84%;
+  transition: font-stretch 0.5s var(--ease);
 }
-.nav-item:hover { color: #fff; }
-.nav-item:hover::after { font-stretch: 100%; letter-spacing: 0.03em; }
-.nav-item.active { color: var(--on-field); }
-html:not(.has-indicator) .nav-item.active { background: var(--field); }
+.nav-item:hover { transform: translateY(7px); }
+.nav-item:hover::after { font-stretch: 100%; }
+.nav-item.active { transform: none; padding-left: 26px; padding-right: 32px; }
+.nav-item.active::after { font-weight: 800; }
 
-.spine-btn {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border: none;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
-  transition: background-color 0.25s, color 0.25s, transform 0.4s var(--spring);
-  -webkit-app-region: no-drag;
-}
-.spine-btn:hover { background: var(--field); color: var(--on-field); }
-.spine-btn:active { transform: scale(0.9); }
-.spine-btn svg { transition: transform 0.7s var(--spring); }
-.spine-btn:hover svg { transform: rotate(-30deg); }
-html.dark-theme .theme-toggle .i-sun, html:not(.dark-theme) .theme-toggle .i-moon { display: none; }
+/* The band joins the tab row: square top-left corner, like a folder */
+.view-pane .band { border-top-left-radius: 0; }
 
 /* ---------- Stage & top bar ---------- */
-.stage { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.stage { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .app-titlebar {
   display: flex;
   align-items: center;
@@ -317,6 +285,8 @@ html.is-web .window-controls { display: none; }
 .control-btn.minimize { background: #febc2e; }
 .control-btn.maximize { background: #28c840; }
 
+.brand { display: flex; align-items: center; gap: 11px; }
+.brand-mark { width: 38px; height: 38px; flex-shrink: 0; }
 .brand-name { font-size: 19px; font-weight: 800; font-stretch: 80%; letter-spacing: -0.01em; white-space: nowrap; }
 .profile-pill { position: relative; display: inline-flex; -webkit-app-region: no-drag; }
 .profile-switcher {
@@ -377,6 +347,8 @@ html.is-web .window-controls { display: none; }
 .icon-pill svg { transition: transform 0.45s var(--spring); }
 #btn-backup:hover svg { transform: translateY(2px); }
 #btn-import:hover svg { transform: translateY(-2px); }
+html.dark-theme .theme-toggle .i-sun, html:not(.dark-theme) .theme-toggle .i-moon { display: none; }
+.theme-toggle:hover svg { transform: rotate(-30deg); }
 .icon-pill .btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
 /* Devices & sync popover */
@@ -489,7 +461,7 @@ html.is-web .window-controls { display: none; }
 
 /* ---------- Content area ---------- */
 .app-main-viewport { flex: 1; overflow-y: auto; overflow-x: hidden; position: relative; }
-.viewport-inner { max-width: 1500px; margin: 0 auto; padding: 2px 28px 64px 24px; }
+.viewport-inner { max-width: 1500px; margin: 0 auto; padding: 0 28px 64px; }
 .view-pane { display: none; }
 .view-pane.active { display: block; }
 
@@ -1197,47 +1169,31 @@ html.dark-theme .expanded .row-expander { color: #0b0d0b; }
    ========================================================================== */
 @media (max-width: 1100px) {
   .today { display: none; }
-  .spine { width: 66px; }
-  .viewport-inner { padding: 2px 18px 56px 16px; }
-  .app-titlebar { padding: 0 18px 0 16px; }
+  .viewport-inner { padding: 0 18px 56px; }
+  .app-titlebar { padding: 0 18px; }
   #live-cloud-badge { font-size: 0 !important; gap: 0 !important; }
   .telemetry-card.stat { min-height: 180px; }
 }
 
 @media (max-width: 760px) {
-  .app { flex-direction: column; }
-  .spine {
-    position: fixed;
-    left: 12px;
-    right: 12px;
-    bottom: max(12px, env(safe-area-inset-bottom));
-    z-index: 60;
-    width: auto;
-    height: 64px;
-    flex-direction: row;
-    align-items: stretch;
-    gap: 6px;
-    padding: 7px;
-    border-radius: 24px;
-    box-shadow: var(--shadow-float);
-  }
-  .spine .brand-mark { display: none; }
-  .spine-nav { align-items: stretch; }
-  .nav-list { flex-direction: row; width: 100%; gap: 2px; }
-  .nav-item { flex: 1; width: auto; padding: 0; writing-mode: horizontal-tb; transform: none; border-radius: 18px; }
-  .nav-item::before, .nav-item::after { content: none; }
-  .nav-item svg { display: block; width: 21px; height: 21px; }
-  .nav-indicator { border-radius: 18px; }
-  .spine-btn { width: 50px; height: auto; border-radius: 18px; }
+  .tabs { height: 54px; }
+  .nav-list { gap: 4px; }
+  .nav-item { flex: 1 1 auto; justify-content: center; height: 46px; padding: 0 8px 4px; border-radius: 16px 16px 0 0; }
+  .nav-item.active { padding-left: 10px; padding-right: 10px; }
+  .nav-item::before { content: none; }
+  .nav-item::after { font-size: 13.5px; }
 
-  .app-titlebar { height: auto; min-height: 60px; padding: 8px 14px; padding-top: max(8px, env(safe-area-inset-top)); gap: 8px; }
+  .app-titlebar { height: auto; min-height: 60px; padding: 8px 10px; padding-top: max(8px, env(safe-area-inset-top)); gap: 6px; }
   .brand-name { display: none; }
-  .titlebar-actions { gap: 5px; }
-  .icon-pill, #btn-export { width: 38px; height: 38px; }
+  .brand-mark { width: 32px; height: 32px; }
+  .profile-pill { flex: 0 1 auto; min-width: 0; }
+  .profile-pill select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+  .titlebar-actions { gap: 4px; flex-shrink: 0; }
+  .icon-pill, #btn-export { width: 34px; height: 34px; }
   #btn-export { padding: 0; }
   #btn-export .btn-label { display: none; }
 
-  .viewport-inner { padding: 2px 12px calc(104px + env(safe-area-inset-bottom)); }
+  .viewport-inner { padding: 0 12px calc(40px + env(safe-area-inset-bottom)); }
   .band { border-radius: 28px; }
   .view-header.band { min-height: 230px; padding: 20px 20px 16px; margin-bottom: 10px; }
   .band-art { right: -90px; width: 78%; opacity: 0.9; }

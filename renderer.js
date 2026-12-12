@@ -533,22 +533,67 @@ function getMonthKey(dateStr) {
   return dateStr.substring(0, 7);
 }
 
+// The Sunday a dated payment is credited to: the first Sunday on or after the
+// date, or the last Sunday on record if the date is later than all of them.
+// `sortedKeys` must be ascending (YYYY-MM-DD strings sort chronologically).
+function findAssignedSunday(sortedKeys, dateStr) {
+  let lo = 0;
+  let hi = sortedKeys.length - 1;
+  if (hi < 0) return undefined;
+  if (!(sortedKeys[hi] >= dateStr)) return sortedKeys[hi];
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sortedKeys[mid] >= dateStr) hi = mid;
+    else lo = mid + 1;
+  }
+  return sortedKeys[lo];
+}
+
+// Sum of a week's custom column cells for the given column ids
+function sumCustomCells(w, columnIds) {
+  let total = 0;
+  if (w.customCells) {
+    for (let i = 0; i < columnIds.length; i++) {
+      const cell = w.customCells[columnIds[i]];
+      if (cell) total += parseFloat(cell) || 0;
+    }
+  }
+  return total;
+}
+
 // Recalculate Delta, Rolling Balance and accumulate Metrics
 function recalculateLedger(skipSave = false) {
+  // Firebase does not store empty objects, so a ledger with no weeks or no
+  // tenant months yet arrives without those keys. Treat them as empty.
+  if (!db.weeks) db.weeks = {};
+  if (!db.months) db.months = {};
+  if (db.settings) {
+    if (!db.settings.tenantRates) db.settings.tenantRates = {};
+    if (!db.settings.tenantNames) db.settings.tenantNames = {};
+  }
+  if (db.landlordLease && !db.landlordLease.months) db.landlordLease.months = {};
+
   const keys = Object.keys(db.weeks).sort();
   let rollingBalance = 0;
   let totalCollections = 0;
   let totalRentYield = 0;
   let totalExpenses = 0;
 
-  // 1. Reset and calculate overall gross rent yield from months
+  // 1. One pass over the tenant payments: total the gross rent yield and
+  //    credit each dated payment to its Sunday.
+  const rentBySunday = {};
   Object.keys(db.months).forEach(mKey => {
     const monthData = db.months[mKey];
     if (monthData && monthData.tenants) {
       Object.keys(monthData.tenants).forEach(tId => {
         const t = monthData.tenants[tId];
         if (t && t.paid) {
-          totalRentYield += parseFloat(t.amount) || 0;
+          const amount = parseFloat(t.amount) || 0;
+          totalRentYield += amount;
+          if (t.paymentDate) {
+            const sunday = findAssignedSunday(keys, t.paymentDate);
+            rentBySunday[sunday] = (rentBySunday[sunday] || 0) + amount;
+          }
         }
       });
     }
@@ -562,11 +607,30 @@ function recalculateLedger(skipSave = false) {
     });
   }
 
-  const firstSundays = {};
-  keys.forEach(dateKey => {
-    const mKey = dateKey.substring(0, 7);
-    if (!firstSundays[mKey]) firstSundays[mKey] = dateKey;
+  // One pass over loan / deposit payments, credited to their Sunday
+  const loanBySunday = {};
+  if (db.loansAndDeposits && Array.isArray(db.loansAndDeposits)) {
+    db.loansAndDeposits.forEach(loan => {
+      if (loan.payments && Array.isArray(loan.payments)) {
+        loan.payments.forEach(payment => {
+          if (payment.date && payment.date >= keys[0]) {
+            const sunday = findAssignedSunday(keys, payment.date);
+            loanBySunday[sunday] = (loanBySunday[sunday] || 0) + (parseFloat(payment.amount) || 0);
+          }
+        });
+      }
+    });
+  }
+
+  // Custom column ids, split by direction, resolved once
+  const inflowColumnIds = [];
+  const outflowColumnIds = [];
+  db.settings.columns.forEach(col => {
+    if (col.type === 'inflow') inflowColumnIds.push(col.id);
+    else if (col.type === 'outflow') outflowColumnIds.push(col.id);
   });
+
+  const landlordMonths = db.landlordLease && db.landlordLease.months;
 
   // 2. Iterate weekly Sunday cycles chronologically
   let currentMonth = '';
@@ -575,12 +639,13 @@ function recalculateLedger(skipSave = false) {
   keys.forEach(dateKey => {
     const w = db.weeks[dateKey];
     const mKey = dateKey.substring(0, 7);
+    const isFirstSundayOfMonth = mKey !== currentMonth;
 
-    if (mKey !== currentMonth) {
+    if (isFirstSundayOfMonth) {
       currentMonth = mKey;
       monthlyRunningSum = 0;
     }
-    
+
     // Recalculate offering if breakdown is enabled
     if (w.collectionsBreakdown && w.collectionsBreakdown.hasBreakdown) {
       let cashTotal = 0;
@@ -604,41 +669,14 @@ function recalculateLedger(skipSave = false) {
     totalCollections += offering;
 
     // Inflow 2: Rental Income credited to this specific Sunday Date
-    let weekRentInflow = 0;
-    Object.keys(db.months).forEach(mk => {
-      const monthData = db.months[mk];
-      if (monthData && monthData.tenants) {
-        Object.keys(monthData.tenants).forEach(tId => {
-          const t = monthData.tenants[tId];
-          if (t && t.paid && t.paymentDate) {
-            // Find the closest upcoming Sunday for this paymentDate
-            const dates = Object.keys(db.weeks).sort();
-            let assignedSunday = dates[dates.length - 1]; // default to last
-            for (let i = 0; i < dates.length; i++) {
-              if (dates[i] >= t.paymentDate) {
-                assignedSunday = dates[i];
-                break;
-              }
-            }
-            if (assignedSunday === dateKey) {
-              weekRentInflow += parseFloat(t.amount) || 0;
-            }
-          }
-        });
-      }
-    });
+    const weekRentInflow = rentBySunday[dateKey] || 0;
     w.calculatedRental = weekRentInflow; // Cache the Sunday rental allocation
 
     // Apply Override if exists
-    let activeRentInflow = w.rentalOverride !== undefined ? parseFloat(w.rentalOverride) : weekRentInflow;
+    const activeRentInflow = w.rentalOverride !== undefined ? parseFloat(w.rentalOverride) : weekRentInflow;
 
     // Inflow 3: Custom Inflow columns
-    let weekCustomInflows = 0;
-    db.settings.columns.forEach(col => {
-      if (col.type === 'inflow' && w.customCells && w.customCells[col.id]) {
-        weekCustomInflows += parseFloat(w.customCells[col.id]) || 0;
-      }
-    });
+    const weekCustomInflows = sumCustomCells(w, inflowColumnIds);
 
     const totalInflow = offering + activeRentInflow + weekCustomInflows;
 
@@ -651,43 +689,17 @@ function recalculateLedger(skipSave = false) {
     }
 
     // Outflow 2: Custom Outflow columns
-    let weekCustomOutflows = 0;
-    db.settings.columns.forEach(col => {
-      if (col.type === 'outflow' && w.customCells && w.customCells[col.id]) {
-        weekCustomOutflows += parseFloat(w.customCells[col.id]) || 0;
-      }
-    });
+    const weekCustomOutflows = sumCustomCells(w, outflowColumnIds);
 
-    // Outflow 3: Landlord Rent
+    // Outflow 3: Landlord Rent (charged on the first Sunday of each month)
     let landlordRent = 0;
-    if (firstSundays[mKey] === dateKey && db.landlordLease && db.landlordLease.months) {
-      landlordRent = parseFloat(db.landlordLease.months[mKey]) || 0;
+    if (isFirstSundayOfMonth && landlordMonths) {
+      landlordRent = parseFloat(landlordMonths[mKey]) || 0;
     }
     w.calculatedLandlordRent = landlordRent;
 
     // Outflow 4: Loan & Deposit Payments (Agreement Payments)
-    let weekLoanOutflow = 0;
-    if (db.loansAndDeposits && Array.isArray(db.loansAndDeposits)) {
-      db.loansAndDeposits.forEach(loan => {
-        if (loan.payments && Array.isArray(loan.payments)) {
-          loan.payments.forEach(payment => {
-            if (payment.date && payment.date >= keys[0]) {
-              // Find the closest upcoming Sunday for this payment.date
-              let assignedSunday = keys[keys.length - 1]; // default to last
-              for (let i = 0; i < keys.length; i++) {
-                if (keys[i] >= payment.date) {
-                  assignedSunday = keys[i];
-                  break;
-                }
-              }
-              if (assignedSunday === dateKey) {
-                weekLoanOutflow += parseFloat(payment.amount) || 0;
-              }
-            }
-          });
-        }
-      });
-    }
+    const weekLoanOutflow = loanBySunday[dateKey] || 0;
     w.calculatedLoanOutflow = weekLoanOutflow;
 
     const totalOutflow = weekExpenses + weekCustomOutflows + landlordRent + weekLoanOutflow;
@@ -740,12 +752,15 @@ function updateTelemetryUI(metricsObj = db.metrics) {
   }
 }
 
-// Format number to local Currency representation
+// Format number to local Currency representation.
+// The formatter is built once: constructing Intl.NumberFormat is slow and this
+// runs for every figure on screen.
+const currencyFormatter = new Intl.NumberFormat('en-LK', {
+  style: 'currency',
+  currency: 'LKR'
+});
 function formatCurrency(val) {
-  return new Intl.NumberFormat('en-LK', {
-    style: 'currency',
-    currency: 'LKR'
-  }).format(val);
+  return currencyFormatter.format(val);
 }
 
 // Crawl database for unique names and categories in designated funds to build datalist auto-completes
@@ -2393,6 +2408,18 @@ function renderTenants() {
 // --- 7. EVENT LISTENERS SETUP ---
 
 // --- ANALYTICS FILTERING ---
+// Dashboard period filter: does a month ('01'..'12') fall inside the selection?
+const QUARTER_MONTHS = {
+  q1: ['01', '02', '03'],
+  q2: ['04', '05', '06'],
+  q3: ['07', '08', '09'],
+  q4: ['10', '11', '12']
+};
+function monthMatchesFilter(filter, mo) {
+  const quarter = QUARTER_MONTHS[filter];
+  return quarter ? quarter.includes(mo) : filter === mo;
+}
+
 function filterMetrics() {
   const filter = document.getElementById('analytics-filter').value;
   const periodEl = document.getElementById('metric-period-assets');
@@ -2403,78 +2430,44 @@ function filterMetrics() {
     periodEl.style.display = 'none';
     return;
   }
-  
-  let periodInflows = 0;
-  let periodOutflows = 0;
-  let periodRentYield = 0;
+
+  // Period figures are built from the same per-Sunday values the ledger uses,
+  // so a period's net movement always equals the sum of its weekly deltas.
   let periodCollections = 0;
-  
-  const filteredWeeks = {};
-  
-  Object.keys(db.weeks).sort().forEach(dateKey => {
-    const mo = dateKey.substring(5, 7);
-    
-    let match = false;
-    if (filter === 'q1' && ['01','02','03'].includes(mo)) match = true;
-    else if (filter === 'q2' && ['04','05','06'].includes(mo)) match = true;
-    else if (filter === 'q3' && ['07','08','09'].includes(mo)) match = true;
-    else if (filter === 'q4' && ['10','11','12'].includes(mo)) match = true;
-    else if (filter === mo) match = true;
-    
-    if (match) {
-      filteredWeeks[dateKey] = db.weeks[dateKey];
-      const w = db.weeks[dateKey];
-      
-      const offering = parseFloat(w.sundayOffering) || 0; // Fix: property is sundayOffering
-      periodCollections += offering;
-      
-      const rent = parseFloat(w.calculatedRental) || 0;
-      periodRentYield += rent;
-      
-      let customInflow = 0;
-      db.settings.columns.forEach(col => {
-        if (col.type === 'inflow' && w.customCells && w.customCells[col.id]) {
-          customInflow += parseFloat(w.customCells[col.id]) || 0;
-        }
-      });
-      
-      periodInflows += (offering + rent + customInflow);
-      
-      let expenses = 0;
-      if (w.outgoings) w.outgoings.forEach(e => expenses += parseFloat(e.amount) || 0);
-      
-      let customOutflow = 0;
-      db.settings.columns.forEach(col => {
-        if (col.type === 'outflow' && w.customCells && w.customCells[col.id]) {
-          customOutflow += parseFloat(w.customCells[col.id]) || 0;
-        }
-      });
-      
-      periodOutflows += (expenses + customOutflow);
-    }
+  let periodRentYield = 0;
+  let periodOutflows = 0;
+  let periodDelta = 0;
+
+  const outflowColumnIds = [];
+  db.settings.columns.forEach(col => {
+    if (col.type === 'outflow') outflowColumnIds.push(col.id);
   });
 
-  // Calculate Landlord Rent for the period
-  let periodLandlordRent = 0;
-  if (db.landlordLease && db.landlordLease.months) {
-    Object.keys(db.landlordLease.months).forEach(mKey => {
-      const mo = mKey.substring(5, 7);
-      let match = false;
-      if (filter === 'q1' && ['01','02','03'].includes(mo)) match = true;
-      else if (filter === 'q2' && ['04','05','06'].includes(mo)) match = true;
-      else if (filter === 'q3' && ['07','08','09'].includes(mo)) match = true;
-      else if (filter === 'q4' && ['10','11','12'].includes(mo)) match = true;
-      else if (filter === mo) match = true;
-      
-      if (match) {
-        periodLandlordRent += parseFloat(db.landlordLease.months[mKey]) || 0;
-      }
-    });
-  }
-  
-  periodOutflows += periodLandlordRent;
-  const periodDelta = periodInflows - periodOutflows;
-  
+  const filteredWeeks = {};
+
+  Object.keys(db.weeks).sort().forEach(dateKey => {
+    if (!monthMatchesFilter(filter, dateKey.substring(5, 7))) return;
+
+    const w = db.weeks[dateKey];
+    filteredWeeks[dateKey] = w;
+
+    periodCollections += parseFloat(w.offering) || 0;
+    periodRentYield += w.rentalOverride !== undefined
+      ? (parseFloat(w.rentalOverride) || 0)
+      : (parseFloat(w.calculatedRental) || 0);
+
+    let expenses = 0;
+    if (w.outgoings && Array.isArray(w.outgoings)) {
+      w.outgoings.forEach(e => expenses += parseFloat(e.amount) || 0);
+    }
+    periodOutflows += expenses
+      + sumCustomCells(w, outflowColumnIds)
+      + (parseFloat(w.calculatedLandlordRent) || 0)
+      + (parseFloat(w.calculatedLoanOutflow) || 0);
+
+    periodDelta += parseFloat(w.calculatedDelta) || 0;
+  });
+
   const scopedMetrics = {
     vaultBalance: db.metrics.vaultBalance,
     liquidAssets: db.metrics.liquidAssets,
