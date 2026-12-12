@@ -9,6 +9,9 @@
  *
  * Collections, each a map of id -> record:
  *   units        {name, floor, kind: shop|room|hotel|church, rate, archived, box: {x, y, w, h} on the floor plan}
+ *                 shape: the rectangles it is made of, if it is not one plain rectangle
+ *   areas        everything that is not rented out: {floor, kind: hall|kitchen|bathroom|corridor|stairs|balcony|store, name (optional), box, shape}
+ *   floors       f1|f2|f3 -> {shape}: the outline of a floor, if it is not the plain rectangle
  *   places       church ledger tenant -> {unitId}, used until the building account is set up
  *   tenancies    one per person; several may share a unit, each with their own rent
  *                {unitId, tenant, from: 'YYYY-MM', to, rates: {month: amount}, waived: {month: amount}}
@@ -23,7 +26,7 @@
 (function (global) {
   'use strict';
 
-  var COLLECTIONS = ['units', 'tenancies', 'rents', 'deposits', 'bookings', 'bookingPays', 'entries', 'transfers', 'places', 'settings'];
+  var COLLECTIONS = ['units', 'tenancies', 'rents', 'deposits', 'bookings', 'bookingPays', 'entries', 'transfers', 'places', 'areas', 'floors', 'settings'];
 
   // ── Helpers ────────────────────────────────────────────────────────────────
   function money(v) { var n = Math.round((parseFloat(v) || 0) * 100) / 100; return n === 0 ? 0 : n; }
@@ -109,78 +112,212 @@
   }
 
   // ── Floor plans ────────────────────────────────────────────────────────────
-  // A floor is a grid of 36 by 24 squares, the street along the bottom edge. A room
-  // is a box of whole squares. Boxes never overlap.
-  var PLAN = { w: 36, h: 24, min: 4 };
+  // A floor is drawn on squares: 36 by 24 of them to begin with, the road along the
+  // bottom edge, and 4 spare squares on every side to build outwards. A place (room,
+  // kitchen, balcony...) is a box of whole squares. If it is not a plain rectangle it
+  // also has a shape: the rectangles it is made of. Places never overlap.
+  var PLAN = { w: 36, h: 24, min: 2, x0: -4, y0: -4, x1: 40, y1: 28 };
+  var WHOLE = [{ x: 0, y: 0, w: 36, h: 24 }];
+  var GW = PLAN.x1 - PLAN.x0 + 2, GH = PLAN.y1 - PLAN.y0 + 2;          // squares, with an empty border around them
+  function at(x, y) { return (y - PLAN.y0 + 1) * GW + x - PLAN.x0 + 1; }
+  function rect(x, y, w, h) { return { x: x, y: y, w: w, h: h }; }
   function overlap(a, b) { return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h; }
-  function onPlan(b) {
-    return !!b && [b.x, b.y, b.w, b.h].every(function (n) { return n === Math.round(n); }) && b.w >= PLAN.min && b.h >= PLAN.min && b.x >= 0 && b.y >= 0 && b.x + b.w <= PLAN.w && b.y + b.h <= PLAN.h;
+  function parts(g) { return g.shape || [g]; }
+  function clash(a, b) { return overlap(a, b) && parts(a).some(function (p) { return parts(b).some(function (q) { return overlap(p, q); }); }); }
+  function inside(b) {
+    return !!b && [b.x, b.y, b.w, b.h].every(function (n) { return n === Math.round(n); }) && b.w > 0 && b.h > 0 && b.x >= PLAN.x0 && b.y >= PLAN.y0 && b.x + b.w <= PLAN.x1 && b.y + b.h <= PLAN.y1;
   }
-  function isFree(boxes, box, except) { return Object.keys(boxes).every(function (id) { return id === except || !boxes[id] || !overlap(boxes[id], box); }); }
+  function onPlan(b) { return inside(b) && b.w >= PLAN.min && b.h >= PLAN.min; }
+  // Squares that are filled in, and back to as few rectangles as possible
+  function squares(rects, grid, value) {
+    var g = grid || new Uint8Array(GW * GH), v = value === undefined ? 1 : value;
+    rects.forEach(function (r) { for (var y = r.y; y < r.y + r.h; y++) for (var x = r.x; x < r.x + r.w; x++) if (x >= PLAN.x0 && x < PLAN.x1 && y >= PLAN.y0 && y < PLAN.y1) g[at(x, y)] = v; });
+    return g;
+  }
+  function rectsOf(grid) {
+    var g = grid.slice(), out = [];
+    for (var y = PLAN.y0; y < PLAN.y1; y++) for (var x = PLAN.x0; x < PLAN.x1; x++) {
+      if (!g[at(x, y)]) continue;
+      var w = 1, h = 1, i, full = true;
+      while (g[at(x + w, y)]) w++;
+      while (full && y + h < PLAN.y1) { for (i = 0; i < w; i++) if (!g[at(x + i, y + h)]) full = false; if (full) h++; }
+      out.push(rect(x, y, w, h));
+      squares([out[out.length - 1]], g, 0);
+    }
+    return out;
+  }
+  // The largest piece that hangs together, as a place (null: nothing useful is left)
+  function piece(grid, all) {
+    var seen = new Uint8Array(grid.length), best = [], total = 0;
+    for (var i = 0; i < grid.length; i++) {
+      if (!grid[i] || seen[i]) continue;
+      var todo = [i], mine = []; seen[i] = 1;
+      while (todo.length) {
+        var c = todo.pop(); mine.push(c);
+        [c - 1, c + 1, c - GW, c + GW].forEach(function (n) { if (grid[n] && !seen[n]) { seen[n] = 1; todo.push(n); } });
+      }
+      total += mine.length;
+      if (mine.length > best.length) best = mine;
+    }
+    if (best.length < 4 || (all && best.length !== total)) return null;
+    var g = new Uint8Array(grid.length); best.forEach(function (c) { g[c] = 1; });
+    return around(rectsOf(g));
+  }
+  function around(rects) {
+    var x = Math.min.apply(null, rects.map(function (r) { return r.x; })), y = Math.min.apply(null, rects.map(function (r) { return r.y; }));
+    var b = rect(x, y, Math.max.apply(null, rects.map(function (r) { return r.x + r.w; })) - x, Math.max.apply(null, rects.map(function (r) { return r.y + r.h; })) - y);
+    if (b.w < PLAN.min || b.h < PLAN.min) return null;
+    if (rects.length > 1) b.shape = rects;
+    return b;
+  }
+  // What a saved record says about its place. A shape that does not match its box is ignored.
+  function placeOf(u) {
+    if (!u || !onPlan(u.box)) return null;
+    var b = rect(u.box.x, u.box.y, u.box.w, u.box.h);
+    if (Array.isArray(u.shape) && u.shape.length > 1 && u.shape.every(inside)) {
+      var g = piece(squares(u.shape), true);
+      if (g && g.x === b.x && g.y === b.y && g.w === b.w && g.h === b.h) return g;
+    }
+    return b;
+  }
+  function floorRects(f) { return f && Array.isArray(f.shape) && f.shape.length && f.shape.every(inside) ? f.shape : WHOLE; }
+  // The largest plain rectangle inside: where furniture, people and names go
+  function mainRect(g) {
+    if (!g.shape) return rect(g.x, g.y, g.w, g.h);
+    var s = squares(g.shape), best = null, score = 0;
+    for (var y = g.y; y < g.y + g.h; y++) for (var x = g.x; x < g.x + g.w; x++) {
+      for (var w = g.x + g.w - x, h = 0; w > 0 && y + h < g.y + g.h; h++) {
+        var n = 0; while (n < w && s[at(x + n, y + h)]) n++;
+        w = n;
+        var v = w * (h + 1) * (0.6 + 0.4 * Math.min(w, h + 1) / Math.max(w, h + 1, 1));
+        if (w && v > score) { score = v; best = rect(x, y, w, h + 1); }
+      }
+    }
+    return best;
+  }
+  // The outline as straight pieces. side: 0 towards the road, 1 right, 2 back, 3 left.
+  // tag(x, y) describes the square on the other side; a and b say how each end meets the
+  // next piece: 1 outer corner, -1 inner corner, 0 straight on.
+  function edges(grid, tag) {
+    var out = [];
+    [[0, 1], [1, 0], [0, -1], [-1, 0]].forEach(function (d, side) {
+      var flat = d[1] !== 0, along = flat ? [1, 0] : [0, 1];
+      function cut(x, y) { return grid[at(x, y)] && !grid[at(x + d[0], y + d[1])]; }
+      function end(x, y) { return !grid[at(x, y)] ? 1 : grid[at(x + d[0], y + d[1])] ? -1 : 0; }
+      for (var i = flat ? PLAN.y0 : PLAN.x0; i < (flat ? PLAN.y1 : PLAN.x1); i++) for (var j = flat ? PLAN.x0 : PLAN.y0; j < (flat ? PLAN.x1 : PLAN.y1); j++) {
+        var x = flat ? j : i, y = flat ? i : j;
+        if (!cut(x, y)) continue;
+        var t = tag ? tag(x + d[0], y + d[1]) : 0, n = 1;
+        while (cut(x + along[0] * n, y + along[1] * n) && (tag ? tag(x + along[0] * n + d[0], y + along[1] * n + d[1]) : 0) === t) n++;
+        out.push({ side: side, x: x + (side === 1 ? 1 : 0), y: y + (side === 0 ? 1 : 0), len: n, tag: t, a: end(x - along[0], y - along[1]), b: end(x + along[0] * n, y + along[1] * n) });
+        j += n - 1;
+      }
+    });
+    return out;
+  }
+  // The floor itself: what was drawn, and everything standing on it, except balconies
+  function ground(shape, places, balcony) {
+    var g = squares(shape || WHOLE), b = new Uint8Array(g.length);
+    Object.keys(places).forEach(function (id) { if (places[id]) squares(parts(places[id]), balcony(id) ? b : g); });
+    for (var i = 0; i < g.length; i++) if (b[i]) g[i] = 0;
+    return { floor: g, balcony: b };
+  }
+
+  function isFree(boxes, box, except) { return Object.keys(boxes).every(function (id) { return id === except || !boxes[id] || !clash(boxes[id], box); }); }
   // Until somebody draws a floor: two rows with a corridor between, shops on the street side
   function autoPlan(units) {
     var order = units.slice().sort(function (a, b) { return (b.kind === 'shop') - (a.kind === 'shop'); }), n = order.length, boxes = {};
     var rows = n <= 3 ? 1 : Math.max(2, Math.ceil(n / 9)), per = Math.ceil(n / rows), h = rows <= 2 ? 10 : Math.floor(PLAN.h / rows);
     order.forEach(function (u, i) {
-      var row = Math.floor(i / per), at = i % per, count = Math.min(per, n - row * per), x = Math.round(at * PLAN.w / count), y = rows === 2 && row ? 0 : PLAN.h - h * (row + 1);
-      var b = { x: x, y: y, w: Math.round((at + 1) * PLAN.w / count) - x, h: h };
+      var row = Math.floor(i / per), col = i % per, count = Math.min(per, n - row * per), x = Math.round(col * PLAN.w / count), y = rows === 2 && row ? 0 : PLAN.h - h * (row + 1);
+      var b = rect(x, y, Math.round((col + 1) * PLAN.w / count) - x, h);
       boxes[u.id] = onPlan(b) ? b : null;
     });
     return boxes;
   }
-  // Room for one more: an open space, or half of the largest room
-  function findSpot(boxes) {
-    var sizes = [[12, 10], [10, 10], [9, 8], [8, 8], [6, 6], [4, 4]], i, x, y;
-    for (i = 0; i < sizes.length; i++) for (y = PLAN.h - sizes[i][1]; y >= 0; y--) for (x = 0; x + sizes[i][0] <= PLAN.w; x++) {
-      var b = { x: x, y: y, w: sizes[i][0], h: sizes[i][1] };
-      if (isFree(boxes, b)) return { box: b };
+  // Room for one more: an open space on the floor, half of the largest room, or beside the building
+  function findSpot(boxes, shape) {
+    var sizes = [[12, 10], [10, 10], [9, 8], [8, 8], [6, 6], [4, 4]], floor = squares(shape || WHOLE), used = new Uint8Array(floor.length), out = null;
+    Object.keys(boxes).forEach(function (id) { if (boxes[id]) squares(parts(boxes[id]), used); });
+    function look(on) {
+      return sizes.some(function (s) {
+        for (var y = PLAN.y1 - s[1]; y >= PLAN.y0; y--) for (var x = PLAN.x0; x + s[0] <= PLAN.x1; x++) {
+          var ok = true;
+          for (var j = 0; ok && j < s[1]; j++) for (var i = 0; ok && i < s[0]; i++) { var c = at(x + i, y + j); if (used[c] || (on && !floor[c])) ok = false; }
+          if (ok) { out = { box: rect(x, y, s[0], s[1]) }; return true; }
+        }
+        return false;
+      });
     }
-    var big = Object.keys(boxes).filter(function (id) { return boxes[id] && Math.max(boxes[id].w, boxes[id].h) >= PLAN.min * 2; })
+    if (look(true)) return out;
+    var big = Object.keys(boxes).filter(function (id) { return boxes[id] && !boxes[id].shape && Math.max(boxes[id].w, boxes[id].h) >= 8; })
       .sort(function (p, q) { return boxes[q].w * boxes[q].h - boxes[p].w * boxes[p].h || (p < q ? -1 : 1); })[0];
-    if (!big) return null;
+    if (!big) return look(false) ? out : null;
     var o = boxes[big], side = o.w >= o.h, half = Math.floor((side ? o.w : o.h) / 2);
-    return { cut: big, left: Object.assign({}, o, side ? { w: o.w - half } : { h: o.h - half }), box: side ? { x: o.x + o.w - half, y: o.y, w: half, h: o.h } : { x: o.x, y: o.y + o.h - half, w: o.w, h: half } };
+    return { cut: big, left: side ? rect(o.x, o.y, o.w - half, o.h) : rect(o.x, o.y, o.w, o.h - half), box: side ? rect(o.x + o.w - half, o.y, half, o.h) : rect(o.x, o.y + o.h - half, o.w, half) };
   }
-  // Where every room of one floor stands (null: no space left for it)
-  function planFloor(units) {
+  // Where everything on one floor stands (null: no space left for it)
+  function planFloor(units, shape) {
     if (!units.some(function (u) { return onPlan(u.box); })) return autoPlan(units);
     var boxes = {}, late = [];
     units.slice().sort(function (a, b) { return a.id < b.id ? -1 : 1; }).forEach(function (u) {
-      if (onPlan(u.box) && isFree(boxes, u.box)) boxes[u.id] = { x: u.box.x, y: u.box.y, w: u.box.w, h: u.box.h }; else late.push(u.id);
+      var g = placeOf(u);
+      if (g && isFree(boxes, g)) boxes[u.id] = g; else late.push(u.id);
     });
     late.forEach(function (id) {
-      var s = findSpot(boxes);
+      var s = findSpot(boxes, shape);
       if (s && s.cut) boxes[s.cut] = s.left;
       boxes[id] = s ? s.box : null;
     });
     return boxes;
   }
-  // Moving a room: to an open space, or changing places with the room it is dropped on
-  function moveBox(boxes, id, box) {
+  // Putting something down: whatever was there gives up those squares, unless nothing would be left of it
+  function putBox(boxes, id, g) {
+    var o = {};
+    if (!g || !onPlan(g)) return null;
+    o[id] = g;
+    var fits = Object.keys(boxes).every(function (k) {
+      if (k === id || !boxes[k] || !clash(boxes[k], g)) return true;
+      o[k] = piece(squares(parts(g), squares(parts(boxes[k])), 0));
+      return !!o[k];
+    });
+    return fits ? o : null;
+  }
+  // Moving: to an open space, or changing places with the one it is dropped on
+  function moveBox(boxes, id, to) {
     var me = boxes[id], o = {};
-    if (!me || !onPlan(box)) return null;
-    if (isFree(boxes, box, id)) { o[id] = box; return o; }
-    var cx = box.x + box.w / 2, cy = box.y + box.h / 2;
-    var other = Object.keys(boxes).filter(function (k) { var b = boxes[k]; return k !== id && b && cx > b.x && cx < b.x + b.w && cy > b.y && cy < b.y + b.h; })[0];
+    if (!me || !onPlan(to)) return null;
+    var g = rect(to.x, to.y, me.w, me.h);
+    if (!onPlan(g)) return null;
+    if (me.shape) g.shape = me.shape.map(function (r) { return rect(r.x + g.x - me.x, r.y + g.y - me.y, r.w, r.h); });
+    if (isFree(boxes, g, id)) { o[id] = g; return o; }
+    var mid = rect(Math.floor(g.x + g.w / 2), Math.floor(g.y + g.h / 2), 1, 1);
+    var other = Object.keys(boxes).filter(function (k) { return k !== id && boxes[k] && clash(boxes[k], mid); })[0];
     if (!other) return null;
     o[id] = boxes[other]; o[other] = me;
     return o;
   }
-  // Resizing: neighbours in the way give up space, as long as they keep a usable size
+  // Resizing: a shape keeps its form, its outer rows and columns are repeated or taken away
   function resizeBox(boxes, id, box) {
-    var o = {};
-    if (!onPlan(box)) return null;
-    o[id] = box;
-    var fits = Object.keys(boxes).every(function (k) {
-      var b = boxes[k];
-      if (k === id || !b || !overlap(b, box)) return true;
-      var r = box.x + box.w, d = box.y + box.h;
-      var best = [{ x: b.x, y: b.y, w: box.x - b.x, h: b.h }, { x: r, y: b.y, w: b.x + b.w - r, h: b.h }, { x: b.x, y: b.y, w: b.w, h: box.y - b.y }, { x: b.x, y: d, w: b.w, h: b.y + b.h - d }]
-        .filter(onPlan).sort(function (p, q) { return q.w * q.h - p.w * p.h; })[0];
-      if (best) o[k] = best;
-      return !!best;
-    });
-    return fits ? o : null;
+    var b = boxes[id], g = box;
+    if (!b || !onPlan(box)) return null;
+    if (b.shape) {
+      var from = squares(b.shape), to = new Uint8Array(from.length);
+      var dx = box.x === b.x ? 0 : b.w - box.w, dy = box.y === b.y ? 0 : b.h - box.h;
+      for (var y = 0; y < box.h; y++) for (var x = 0; x < box.w; x++)
+        if (from[at(b.x + Math.max(0, Math.min(b.w - 1, x + dx)), b.y + Math.max(0, Math.min(b.h - 1, y + dy)))]) to[at(box.x + x, box.y + y)] = 1;
+      g = piece(to);
+    }
+    return putBox(boxes, id, g);
+  }
+  // Adding a piece to a place, or cutting one off
+  function shapeBox(boxes, id, r, add) {
+    if (!boxes[id] || !inside(r)) return null;
+    return putBox(boxes, id, piece(squares([r], squares(parts(boxes[id])), add ? 1 : 0), add));
+  }
+  function shapeFloor(shape, r, add) {
+    var out = rectsOf(squares([r], squares(shape || WHOLE), add ? 1 : 0));
+    return out.length ? out : null;
   }
 
   // ── Landlord ───────────────────────────────────────────────────────────────
@@ -226,7 +363,8 @@
     rentDue: rentDue, rentPaid: rentPaid, rentMonths: rentMonths, rentOwed: rentOwed, depositHeld: depositHeld, depositsHeld: depositsHeld,
     nights: nights, bookingTotal: bookingTotal, bookingPaid: bookingPaid, bookingOwed: bookingOwed, freeFrom: freeFrom, clashes: clashes, stage: stage,
     same: function (a, b) { return stable(a) === stable(b); },
-    PLAN: PLAN, isFree: isFree, onPlan: onPlan, findSpot: findSpot, planFloor: planFloor, moveBox: moveBox, resizeBox: resizeBox,
+    PLAN: PLAN, isFree: isFree, onPlan: onPlan, findSpot: findSpot, planFloor: planFloor, moveBox: moveBox, resizeBox: resizeBox, putBox: putBox, shapeBox: shapeBox, shapeFloor: shapeFloor,
+    parts: parts, squares: squares, rectsOf: rectsOf, mainRect: mainRect, edges: edges, ground: ground, floorRects: floorRects, placeOf: placeOf, square: at,
     landlordMonth: landlordMonth, landlordOwed: landlordOwed, movements: movements, balance: balance, statement: statement
   };
 
@@ -286,7 +424,7 @@
       if (pulling) return pulling;
       pulling = flush().then(function () { return request('GET'); }).then(function (raw) {
         status.error = '';
-        var hadData = !!state.settings.startMonth || Object.keys(state.units).length > 0;
+        var hadData = !!state.settings.startMonth || Object.keys(state.units).length > 0 || Object.keys(state.areas).length > 0;
         status.loaded = true;
         // The cloud copy vanished but this device still has one: keep it and say so.
         if (!raw && hadData && !Object.keys(queue).length) { status.cloudEmpty = true; onChange('status'); return true; }

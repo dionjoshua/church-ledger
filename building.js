@@ -11,6 +11,8 @@
   var DEFAULT_URL = 'https://church-ledger-e11f1-default-rtdb.asia-southeast1.firebasedatabase.app';
   var TRANSFER_COLUMN = 'buildingTransfer';
   var KINDS = { shop: 'Shop', room: 'Long-term room', hotel: 'Hotel room', church: 'Used by the church' };
+  // Places that are not rented out. They need no name, and they never appear in rent or bookings.
+  var AREAS = { hall: 'Hall', kitchen: 'Kitchen', bathroom: 'Bathroom', corridor: 'Corridor', stairs: 'Stairs', balcony: 'Balcony', store: 'Storeroom' };
   var FLOORS = { '1': 'Ground floor', '2': '1st floor', '3': '2nd floor' };   // saved as 1, 2, 3 from the bottom
   var COSTS = { landlord: 'Landlord rent', electricity: 'Electricity', water: 'Water', cleaning: 'Cleaning & laundry', repairs: 'Repairs', staff: 'Staff', supplies: 'Hotel supplies', other: 'Other' };
 
@@ -60,6 +62,9 @@
     });
     return list;
   }
+  function areas(f) { return (store ? C.list(S().areas) : []).filter(function (a) { return AREAS[a.kind] && (!f || String(a.floor) === String(f)); }); }
+  function area(id) { return areas().filter(function (a) { return a.id === id; })[0] || null; }
+  function areaName(a) { return a.name || AREAS[a.kind]; }
   function room(id) { return rooms().filter(function (u) { return u.id === id; })[0] || null; }
   function stands(unitId) { var u = store && S().units[unitId]; return !!u && !u.archived; }
   function placeOf(id) { var p = store && S().places[id]; return p && stands(p.unitId) ? p.unitId : 'old_' + id; }
@@ -278,44 +283,67 @@
   // This part decides what is selected and what each room says. ui-3d.js draws it and
   // reports taps and people dragged from room to room; building-plan.js is the drawing
   // board for the rooms. Without 3D the floor buttons, the card and the plan still work.
-  var explorer = document.getElementById('bld-explorer'), spot = { floor: '', unit: '' }, planning = false;
+  var explorer = document.getElementById('bld-explorer'), spot = { floor: '', unit: '' }, planning = false, tool = '';      // tool: a kind to draw next, 'shape' to change an outline, or nothing
   var board = window.createFloorPlan && window.createFloorPlan(explorer.querySelector('.bx-plan'), {
     select: function (id) { if (spot.unit !== id) { spot.unit = id; renderExplorer(); } },
-    change: function (id, boxes, what) { setBoxes(boxes, what + ' ' + room(id).name); },
-    draw: function (box) { addRoom(box); },
+    change: function (id, boxes, what) { setBoxes(boxes, what + ' ' + nameOf(id)); },
+    draw: function (box, boxes) { addPlace(box, boxes); },
+    floor: function (rects) { setFloor(rects, 'Changed the shape of the ' + FLOORS[spot.floor].toLowerCase()); },
+    full: function () { say('There is no space for it there. Draw it with a drag instead.'); renderExplorer(); },
     move: movePerson,
     person: function (id) { openPerson(id); }
   });
+  function nameOf(id) { var a = area(id); return a ? areaName(a) : room(id).name; }
   function floorRooms(f) { return rooms().filter(function (u) { return String(u.floor) === String(f); }); }
-  // Puts every room of a floor down where it stands now, so a later change moves only what was changed
+  function floorShape(f) { return store ? C.floorRects(S().floors['f' + f]) : undefined; }
+  function plan(f) { return C.planFloor(floorRooms(f).concat(areas(f)), floorShape(f)); }
+  // Puts everything on a floor down where it stands now, so a later change moves only what was changed
   function pinned(f, boxes) {
-    var here = floorRooms(f), now = Object.assign(C.planFloor(here), boxes);
-    return here.filter(function (u) { return now[u.id] && JSON.stringify(now[u.id]) !== JSON.stringify(u.box && { x: u.box.x, y: u.box.y, w: u.box.w, h: u.box.h }); })
-      .map(function (u) { var r = bare(u); delete r.draft; r.box = now[u.id]; return ['units/' + u.id, r]; });
+    var now = Object.assign(plan(f), boxes), list = [];
+    [['units/', floorRooms(f)], ['areas/', areas(f)]].forEach(function (k) {
+      k[1].forEach(function (u) {
+        var g = now[u.id];
+        if (!g || C.same(g, C.placeOf(u))) return;
+        var r = bare(u); delete r.draft; delete r.shape;
+        r.box = { x: g.x, y: g.y, w: g.w, h: g.h }; if (g.shape) r.shape = g.shape;
+        list.push([k[0] + u.id, r]);
+      });
+    });
+    return list;
   }
   function setBoxes(boxes, label) { commit(pinned(spot.floor, boxes), label); }
-  function patchRoom(u, change, label) {
-    var list = pinned(u.floor), path = 'units/' + u.id, hit = list.filter(function (c) { return c[0] === path; })[0];
+  function setFloor(rects, label) {
+    var whole = !rects || (rects.length === 1 && C.same(rects, C.floorRects(null)));
+    commit(pinned(spot.floor).concat([['floors/f' + spot.floor, whole ? null : { shape: rects }]]), label);
+  }
+  function patchPlace(coll, u, change, label) {
+    var list = pinned(u.floor), path = coll + '/' + u.id, hit = list.filter(function (c) { return c[0] === path; })[0];
     if (!hit) { hit = [path, bare(u)]; delete hit[1].draft; list.push(hit); }
-    hit[1] = Object.assign({}, hit[1], change);
-    if (String(hit[1].floor) !== String(u.floor)) delete hit[1].box;      // finds its own place on the other floor
+    if (!change) hit[1] = null;
+    else {
+      hit[1] = Object.assign({}, hit[1], change);
+      if (String(hit[1].floor) !== String(u.floor)) { delete hit[1].box; delete hit[1].shape; }      // finds its own place on the other floor
+    }
     return commit(list, label);
   }
+  function patchRoom(u, change, label) { return patchPlace('units', u, change, label); }
   function freshName(kind) {
     var base = kind === 'shop' ? 'Shop ' : 'Room ', names = rooms().map(function (u) { return u.name.toLowerCase(); }), n = 1;
     while (names.indexOf((base + n).toLowerCase()) >= 0) n++;
     return base + n;
   }
-  function addRoom(box) {
-    var f = spot.floor, boxes = C.planFloor(floorRooms(f)), kind = f === '1' ? 'shop' : 'room', id = newId('u'), cut = {};
+  // box: where it was drawn, and boxes: what has to give way. Without them it finds its own space
+  function addPlace(box, boxes) {
+    var f = spot.floor, kind = tool && tool !== 'shape' ? tool : f === '1' ? 'shop' : 'room', id = newId(AREAS[kind] ? 'a' : 'u'), cut = Object.assign({}, boxes);
     if (!box) {
-      var s = C.findSpot(boxes);
+      var s = C.findSpot(plan(f), floorShape(f));
       if (!s) { say('This floor is full. Make a room smaller first.'); renderExplorer(); return; }
       if (s.cut) cut[s.cut] = s.left;
       box = s.box;
     }
+    delete cut[id]; tool = ''; spot.unit = id;
+    if (AREAS[kind]) { commit(pinned(f, cut).concat([['areas/' + id, { floor: f, kind: kind, box: box }]]), AREAS[kind] + ' added'); return; }
     var name = freshName(kind);
-    spot.unit = id;
     commit(pinned(f, cut).concat([['units/' + id, { name: name, floor: f, kind: kind, rate: 0, box: box }]]), name + ' added');
     var input = explorer.querySelector('.bx-card [name="room-name"]');
     if (input && window.matchMedia('(pointer: fine)').matches) { input.focus(); input.select(); }
@@ -357,10 +385,12 @@
   function renderExplorer() {
     var up = ready(), on = !up || tab === 'units', all = rooms(), info = {}, can = !!(store && store.status.loaded);
     if (planning && (!on || !can || !spot.floor)) planning = false;
+    if (!planning) tool = '';
     var setup = !up && store && store.status.loaded ? btn('setup', 'Set up the building', '', 'btn-primary') : '';
     explorer.parentNode.classList.toggle('is-explorer', on);
     var unit = all.filter(function (u) { return u.id === spot.unit; })[0];
-    if (!unit) spot.unit = ''; else spot.floor = String(unit.floor);
+    var spare = planning && !unit ? area(spot.unit) : null;                    // a kitchen, hall or balcony, chosen on the plan
+    if (unit || spare) spot.floor = String((unit || spare).floor); else spot.unit = '';
     all.forEach(function (u) { info[u.id] = up ? roomInfo(u) : u.kind === 'hotel' ? { state: 'free', word: 'Free', who: 'Hotel room', note: 'Set up the building to take bookings.', acts: setup + btn('edit-unit', 'Edit room', 'data-id="' + esc(u.id) + '"') } : u.kind === 'church' ? roomInfo(u) : homeInfo(u); });
     var onFloor = function (f) { return all.filter(function (u) { return String(u.floor) === f; }); };
 
@@ -370,7 +400,7 @@
 
     var layoutBtn = can ? btn('plan', 'Change layout') : '';
     var card, dot = function (i) { return '<i class="bx-dot is-' + i.state + '"></i>'; }, acts = function (h) { return h ? '<div class="bld-acts">' + h + '</div>' : ''; };
-    if (planning) card = planCard(unit, info);
+    if (planning) card = spare ? areaCard(spare) : planCard(unit, info);
     else if (unit) {
       var r = info[unit.id];
       card = '<button type="button" class="bx-back" data-act="floor" data-floor="' + esc(unit.floor) + '">‹ ' + esc(FLOORS[unit.floor] || 'Back') + '</button><div class="bx-name">' + esc(unit.name) + '</div><p class="bx-kind">' + dot(r) + esc(KINDS[unit.kind]) + (r.state === 'church' ? '' : ' · ' + esc(r.word)) + '</p>' +
@@ -379,7 +409,7 @@
       var here = onFloor(spot.floor);
       card = '<div class="bx-name">' + esc(FLOORS[spot.floor]) + '</div>' + (here.length
         ? '<div class="bx-chips">' + here.map(function (u) { return '<button type="button" class="bx-chip" data-act="room" data-id="' + esc(u.id) + '">' + dot(info[u.id]) + '<b>' + esc(u.name) + (/^(empty|free|church)$/.test(info[u.id].state) ? '' : '<small>' + esc(info[u.id].who) + '</small>') + '</b><span>' + esc(info[u.id].word) + '</span></button>'; }).join('') + '</div>'
-        : '<p class="bx-note">' + 'Nothing on this floor yet.' + '</p>') + (here.some(function (u) { return info[u.id].people && info[u.id].people.length; }) && document.documentElement.classList.contains('has-3d') ? '<p class="bx-note">Drag a person to another room to move them.</p>' : '') + acts(layoutBtn + (can ? btn('add-unit', 'Add room', '', here.length ? '' : 'btn-primary') : '') + (up ? '' : setup));
+        : '<p class="bx-note">' + 'Nothing on this floor yet.' + '</p>') + (here.some(function (u) { return info[u.id].people && info[u.id].people.length; }) && document.documentElement.classList.contains('has-3d') ? '<p class="bx-note">Drag a person to another room to move them.</p>' : '') + alsoHere(spot.floor) + acts(layoutBtn + (can ? btn('add-unit', 'Add room', '', here.length ? '' : 'btn-primary') : '') + (up ? '' : setup));
     } else if (up && all.length) {
       var s = S(), now = C.monthOf(C.today()), used = all.filter(function (u) { return ['empty', 'free'].indexOf(info[u.id].state) < 0; }).length;
       var rent = C.money(C.list(s.tenancies).reduce(function (a, t) { return a + C.rentOwed(s, t, now); }, 0));
@@ -389,17 +419,20 @@
         acts(up ? btn('add-unit', 'Add shop or room', '', 'btn-primary') : setup);
     }
     var cardEl = explorer.querySelector('.bx-card'), busy = document.activeElement;
-    if (!(busy && busy.name === 'room-name' && cardEl.contains(busy) && busy.dataset.id === spot.unit && planning)) paint(cardEl, card);      // never while a name is being typed
+    if (!(busy && (busy.name === 'room-name' || busy.name === 'area-name') && cardEl.contains(busy) && busy.dataset.id === spot.unit && planning)) paint(cardEl, card);      // never while a name is being typed
     var bar = explorer.querySelector('.bx-undo');
     paint(bar, notice ? '<span>' + esc(notice.text) + '</span>' + (notice.undo && undos.length ? btn('undo', 'Undo') : '') : '');
     bar.classList.toggle('is-on', !!notice);
     explorer.parentNode.classList.toggle('is-planning', planning);
     var plans = {};
-    Object.keys(FLOORS).forEach(function (f) { Object.assign(plans, C.planFloor(onFloor(f))); });
-    if (board) board.render(planning ? { floor: spot.floor, selected: spot.unit, boxes: C.planFloor(onFloor(spot.floor)), rooms: onFloor(spot.floor).map(function (u) { return { id: u.id, name: u.name, kind: KINDS[u.kind], state: info[u.id].state, people: info[u.id].people || [] }; }) } : null);
+    Object.keys(FLOORS).forEach(function (f) { plans[f] = plan(f); });
+    paint(explorer.querySelector('.pl-tools'), planning ? toolsHtml() : '');
+    if (board) board.render(planning ? { floor: floorShape(spot.floor), selected: spot.unit, tool: tool, boxes: plans[spot.floor], rooms: onFloor(spot.floor).map(function (u) { return { id: u.id, name: u.name, kind: KINDS[u.kind], state: info[u.id].state, people: info[u.id].people || [] }; })
+      .concat(areas(spot.floor).map(function (a) { return { id: a.id, name: areaName(a), kind: a.name ? AREAS[a.kind] : '', area: a.kind, state: 'area', people: [] }; })) } : null);
 
     window.clRooms = { on: on, planning: planning, floor: spot.floor, room: spot.unit, floors: Object.keys(FLOORS).map(function (f) {
-      return { id: f, name: FLOORS[f], rooms: onFloor(f).map(function (u) { return { id: u.id, name: u.name, kind: u.kind, state: info[u.id].state, word: info[u.id].word, box: plans[u.id], people: (info[u.id].people || []).map(function (p) { return { id: p.id, name: p.name, colour: p.colour, state: p.state }; }) }; }) };
+      return { id: f, name: FLOORS[f], shape: floorShape(f), areas: areas(f).map(function (a) { return { id: a.id, kind: a.kind, name: areaName(a), box: plans[f][a.id] }; }),
+        rooms: onFloor(f).map(function (u) { return { id: u.id, name: u.name, kind: u.kind, state: info[u.id].state, word: info[u.id].word, box: plans[f][u.id], people: (info[u.id].people || []).map(function (p) { return { id: p.id, name: p.name, colour: p.colour, state: p.state }; }) }; }) };
     }) };
     window.dispatchEvent(new Event('cl:rooms'));
   }
@@ -410,17 +443,45 @@
   window.addEventListener('cl:move', function (e) { movePerson(e.detail.person, e.detail.room); });
   window.addEventListener('cl:person', function (e) { openPerson(e.detail.person); });
 
+  function alsoHere(f) {
+    var n = {}, list = areas(f);
+    list.forEach(function (a) { var k = areaName(a); n[k] = (n[k] || 0) + 1; });
+    return list.length ? '<p class="bx-note">Also here: ' + esc(Object.keys(n).map(function (k) { return k.toLowerCase() + (n[k] > 1 ? ' ×' + n[k] : ''); }).join(', ')) + '</p>' : '';
+  }
+  function toolsHtml() {
+    var kinds = spot.floor === '1' ? ['shop', 'room'] : ['room'], names = { shop: 'Shop', room: 'Room' };
+    return kinds.concat(Object.keys(AREAS)).map(function (k) {
+      return '<button type="button" class="pl-tool' + (tool === k ? ' is-on' : '') + '" data-act="tool" data-kind="' + k + '" aria-pressed="' + (tool === k) + '">' + (window.planSymbol ? window.planSymbol(k) : '') + '<span>' + esc(names[k] || AREAS[k]) + '</span></button>';
+    }).join('');
+  }
   // The card beside the drawing board
+  function planFoot(inner) {
+    return '<div class="bld-acts">' + inner + (undos.length ? btn('undo', 'Undo') : '') + btn('plan', 'Done', '', 'btn-primary') + '</div>';
+  }
+  function backTo(f) { return '<button type="button" class="bx-back" data-act="floor" data-floor="' + esc(f) + '">‹ ' + esc(FLOORS[f]) + '</button>'; }
+  function shapeHelp(what) {
+    return '<div class="bx-name">Shape of ' + esc(what) + '</div><p class="bx-note"><b>Cut a piece off:</b> start inside and drag over the part to remove.</p><p class="bx-note"><b>Add a piece:</b> start outside and drag over the squares to add.</p><div class="bld-acts">' + btn('tool', 'Finish shape', 'data-kind=""', 'btn-primary') + (undos.length ? btn('undo', 'Undo') : '') + '</div>';
+  }
+  function areaCard(a) {
+    var id = 'data-id="' + esc(a.id) + '"';
+    if (tool === 'shape') return shapeHelp(areaName(a));
+    return backTo(a.floor) + '<div class="bx-fields"><label>What is it?<select name="area-kind" ' + id + '>' + options(AREAS, a.kind) + '</select></label><label>Name, if you want one<input name="area-name" ' + id + ' value="' + esc(a.name || '') + '" placeholder="' + esc(AREAS[a.kind]) + '" maxlength="40" autocomplete="off" enterkeyhint="done"></label></div>' +
+      '<div class="bld-acts">' + btn('tool', 'Change shape', 'data-kind="shape"') + btn('remove-area', 'Remove', id, 'btn-ghost') + '</div>' + planFoot('');
+  }
   function planCard(u, info) {
-    var id = u ? 'data-id="' + esc(u.id) + '"' : '', foot = '<div class="bld-acts">' + btn('add-room', 'Add room') + (undos.length ? btn('undo', 'Undo') : '') + btn('plan', 'Done', '', 'btn-primary') + '</div>';
-    if (!u) return '<div class="bx-name">' + esc(FLOORS[spot.floor]) + '</div><p class="bx-note">Drag a room to move it. Tap a room, then drag its corners to change its size. Draw on an empty space to add a room.</p>' + foot;
-    return '<button type="button" class="bx-back" data-act="floor" data-floor="' + esc(u.floor) + '">‹ ' + esc(FLOORS[u.floor]) + '</button>' +
+    var id = u ? 'data-id="' + esc(u.id) + '"' : '', name = FLOORS[spot.floor];
+    if (tool === 'shape') return shapeHelp(u ? u.name : 'the ' + name.toLowerCase());
+    if (!u) return '<div class="bx-name">' + esc(name) + '</div><p class="bx-note">' + (tool ? 'Now drag on the plan to draw it, or tap an open space. You can draw over a room to take a corner of it.' : 'Choose what to add above the plan, then draw it. Drag anything to move it. Tap it to change its size or shape.') + '</p>' +
+      '<div class="bld-acts">' + btn('tool', 'Change floor shape', 'data-kind="shape"') + (store && S().floors['f' + spot.floor] ? btn('floor-plain', 'Back to a rectangle', '', 'btn-ghost') : '') + '</div>' + planFoot('');
+    return backTo(u.floor) +
       '<div class="bx-fields"><label>Name<input name="room-name" ' + id + ' value="' + esc(u.name) + '" maxlength="40" autocomplete="off" enterkeyhint="done"></label><label>Used as<select name="room-kind" ' + id + '>' + options(KINDS, u.kind) + '</select></label></div><p class="bld-error" role="alert"></p>' +
-      peopleHtml(info[u.id].people) + '<div class="bld-acts">' + (u.kind === 'room' || u.kind === 'shop' ? btn('add-tenant', 'Add person', id) : '') + btn('remove-room', 'Remove room', id, 'btn-ghost') + '</div>' + foot;
+      peopleHtml(info[u.id].people) + '<div class="bld-acts">' + (u.kind === 'room' || u.kind === 'shop' ? btn('add-tenant', 'Add person', id) : '') + btn('tool', 'Change shape', 'data-kind="shape"') + btn('remove-room', 'Remove room', id, 'btn-ghost') + '</div>' + planFoot('');
   }
   function nameTaken(name, id) { return rooms().some(function (x) { return x.id !== id && x.name.toLowerCase() === name.toLowerCase(); }); }
   explorer.addEventListener('change', function (e) {
-    var el = e.target, u = el.dataset.id && room(el.dataset.id), err = explorer.querySelector('.bld-error');
+    var el = e.target, u = el.dataset.id && room(el.dataset.id), err = explorer.querySelector('.bld-error'), a = el.dataset.id && area(el.dataset.id);
+    if (a && el.name === 'area-name') { if (el.value.trim() !== (a.name || '')) patchPlace('areas', a, { name: el.value.trim() }, el.value.trim() ? 'Now called ' + el.value.trim() : 'Name removed'); return; }
+    if (a && el.name === 'area-kind') { el.blur(); patchPlace('areas', a, { kind: el.value }, areaName(a) + ' is now a ' + AREAS[el.value].toLowerCase()); return; }
     if (!u) return;
     if (el.name === 'room-name') {
       var name = el.value.trim();
@@ -433,8 +494,8 @@
       patchRoom(u, { kind: el.value }, u.name + ' changed');
     }
   });
-  explorer.addEventListener('focusout', function (e) { if (e.target.name === 'room-name') setTimeout(renderExplorer, 350); });      // after the tap that may have ended the typing
-  explorer.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.name === 'room-name') e.target.blur(); });
+  explorer.addEventListener('focusout', function (e) { if (/^(room|area)-name$/.test(e.target.name)) setTimeout(renderExplorer, 350); });      // after the tap that may have ended the typing
+  explorer.addEventListener('keydown', function (e) { if (e.key === 'Enter' && /^(room|area)-name$/.test(e.target.name)) e.target.blur(); });
 
   function unitsHtml() {
     var s = S(), all = units(), now = C.monthOf(C.today()), due = 0, paid = 0;
@@ -968,7 +1029,7 @@
     'month': function (e) { month = C.addMonths(month, +e.dataset.n); render(); },
     'cal': function (e) { calStart = C.addDays(calStart, +e.dataset.n * 7); render(); },
     'cal-today': function () { calStart = C.today(); render(); },
-    'floor': function (e) { spot = { floor: e.dataset.floor, unit: '' }; renderExplorer(); },
+    'floor': function (e) { spot = { floor: e.dataset.floor, unit: '' }; tool = ''; renderExplorer(); },
     'plan': function () {
       planning = !planning;
       if (!planning) { notice = null; spot.unit = ''; }
@@ -976,7 +1037,16 @@
       renderExplorer();
     },
     'undo': function () { if (document.activeElement) document.activeElement.blur(); undo(); },
-    'add-room': function () { addRoom(); },
+    // Choosing what to draw. From the keyboard it is added straight away, in an open space
+    'tool': function (e, ev) {
+      var k = e.dataset.kind || '', again = k === tool;
+      if (document.activeElement) document.activeElement.blur();
+      tool = again ? '' : k;
+      if (tool && tool !== 'shape') { spot.unit = ''; if (ev && ev.detail === 0 && ev.isTrusted) { addPlace(); return; } }
+      renderExplorer();
+    },
+    'floor-plain': function () { setFloor(null, FLOORS[spot.floor] + ' is a rectangle again'); },
+    'remove-area': function (e) { var a = area(e.dataset.id); if (!a) return; spot.unit = ''; patchPlace('areas', a, null, areaName(a) + ' removed'); },
     'remove-room': function (e) {
       var u = room(e.dataset.id), err = explorer.querySelector('.bld-error');
       try { checkFree(u); } catch (x) { if (err) err.textContent = x.friendly; return; }
@@ -1061,7 +1131,7 @@
   };
   function onClick(e) {
     var el = e.target.closest ? e.target.closest('[data-act]') : null;
-    if (el && ACTIONS[el.dataset.act]) ACTIONS[el.dataset.act](el);
+    if (el && ACTIONS[el.dataset.act]) ACTIONS[el.dataset.act](el, e);
   }
   [bldRoot, hotelRoot, modal, explorer].forEach(function (n) { n.addEventListener('click', onClick); });
   document.getElementById('modal-building-close-x').addEventListener('click', closeModal);
@@ -1118,7 +1188,7 @@
     showRooms: function () { if (ready() && Object.keys((db.settings && db.settings.tenantRates) || {}).length) { tab = 'before'; render(); } legacy.scrollIntoView({ block: 'center' }); },
     // The room of a church ledger tenant, for the Rents page
     placeName: function (id) { var u = store && !ready() ? room(placeOf(id)) : null; return u ? u.name : ''; },
-    backup: function () { return store && (ready() || Object.keys(S().units).length) ? JSON.parse(JSON.stringify(S())) : undefined; },
+    backup: function () { return store && (ready() || Object.keys(S().units).length || Object.keys(S().areas).length) ? JSON.parse(JSON.stringify(S())) : undefined; },
     restore: function (raw) { return store ? store.replaceAll(raw) : Promise.resolve(false); },
     sheets: function () {
       if (!ready()) return [];
