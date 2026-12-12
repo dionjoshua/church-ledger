@@ -1987,6 +1987,17 @@ html.dark-theme .tile-art { opacity: 0.4; }
   color: #2b0b00; cursor: grab; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
 .pl-sheet.has-tool { cursor: crosshair; }
+.pl-world { position: absolute; transition: left 0.5s ease-out, top 0.5s ease-out, width 0.5s ease-out, height 0.5s ease-out; }
+.is-still .pl-world, .is-still .pl-street { transition: none; }
+.pl-way { transition: transform 0.5s ease-out; }
+.pl-frame { position: absolute; z-index: 1; display: none; pointer-events: none; }
+.pl-frame.is-on { display: block; }
+.pl-frame .pl-grip { display: block; margin: -7px; width: 22px; height: 22px; }
+.pl-zoom { position: absolute; right: 8px; bottom: 8px; z-index: 6; display: flex; gap: 2px; padding: 3px; border-radius: 14px; background: #2b0b00; cursor: default; }
+.pl-zoom button { min-width: 38px; height: 36px; padding: 0 10px; border: none; border-radius: 11px; background: none; color: #fff; font: inherit; font-size: 19px; font-weight: 700; line-height: 1; cursor: pointer; touch-action: manipulation; transition: background-color 0.2s; }
+.pl-zoom [data-zoom="0"] { font-size: 13.5px; }
+.pl-zoom button:hover { background: rgba(255, 255, 255, 0.16); }
+.pl-zoom button:active { background: rgba(255, 255, 255, 0.3); }
 .pl-ground, .pl-rooms { position: absolute; inset: 0; width: 100%; height: 100%; }
 #pl-grid path { fill: none; stroke: rgba(43, 11, 0, 0.1); stroke-width: 0.06; }
 .pl-squares, .pl-floor-grid { fill: url(#pl-grid); }
@@ -1997,7 +2008,7 @@ html.dark-theme .tile-art { opacity: 0.4; }
 .is-shaping .pl-floor-grid { opacity: 1; }
 .is-alive .is-planning .pl-sheet { animation: sheetIn 0.8s var(--spring); }
 @keyframes sheetIn { from { transform: perspective(1100px) rotateX(62deg) scale(0.7); opacity: 0; } }
-.pl-street { position: absolute; left: 14px; bottom: 3.4%; padding: 2px 10px; border-radius: 999px; background: #3b3230; font-size: 12.5px; font-weight: 700; color: #fff; pointer-events: none; }
+.pl-street { position: absolute; left: 14px; translate: 0 -50%; transition: top 0.5s ease-out; padding: 2px 10px; border-radius: 999px; background: #3b3230; font-size: 12.5px; font-weight: 700; color: #fff; pointer-events: none; }
 .pl-room { --fill: #e9e2d6; position: absolute; pointer-events: none; transition: left 0.4s var(--spring), top 0.4s var(--spring), width 0.4s var(--spring), height 0.4s var(--spring); }
 .pl-form { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .pl-fill { fill: var(--fill); transition: fill 0.3s; }
@@ -2029,6 +2040,11 @@ html.dark-theme .tile-art { opacity: 0.4; }
 .has-tool .pl-person, .has-tool .pl-grip { pointer-events: none; }
 .has-tool .pl-grip { opacity: 0; }
 .pl-person span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.is-small .pl-kind, .is-small .pl-person span { display: none; }
+.is-small .pl-person { padding: 0 2px; }
+.is-small:not(.is-area) .pl-in { padding: 4px 6px; }
+.is-small .pl-person { height: 24px; }
+.is-small .pl-person .bx-face { width: 20px; height: 20px; font-size: 11px; }
 .pl-person.is-held { z-index: 9; pointer-events: none; box-shadow: 0 12px 22px -8px rgba(43, 11, 0, 0.8); }
 .pl-room.is-lending { z-index: 4; }
 .is-lending .pl-in { overflow: visible; container-type: normal; }
@@ -2054,7 +2070,8 @@ html.dark-theme .tile-art { opacity: 0.4; }
   .bx-undo { position: fixed; top: calc(136px + env(safe-area-inset-top)); z-index: 40; width: max-content; translate: -50% -40px; box-shadow: 0 18px 40px -14px rgba(0, 0, 0, 0.6); }
 }
 @media (max-width: 760px) {
-  .pl-sheet { border-radius: 14px; }
+  .pl-sheet { border-radius: 14px; aspect-ratio: 5 / 6; }
+  .pl-zoom { right: 6px; bottom: 6px; }
   .is-planning .bx-plan { margin: 26px 0 16px; }
   .pl-tools { display: grid; grid-template-columns: repeat(4, 1fr); }
   .pl-tool { flex-direction: column; justify-content: center; gap: 2px; height: 54px; padding: 0; font-size: 12px; }

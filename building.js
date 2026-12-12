@@ -74,19 +74,21 @@
   function peopleIn(unitId) {
     if (!ready()) return churchIds().filter(function (id) { return placeOf(id) === unitId; }).map(function (id) {
       var r = ((db.months && db.months[month] && db.months[month].tenants) || {})[id] || {}, due = C.money(Math.max(0, C.money(db.settings.tenantRates[id]) - C.money(r.waived)));
-      return person(id, churchName(id), due, r.paid ? C.money(r.amount) : 0);
+      return person(id, churchName(id), due, r.paid ? C.money(r.amount) : 0, !C.money(db.settings.tenantRates[id]));
     });
     var s = S();
     return C.tenantsIn(s, unitId, month).map(function (t) {
-      var p = person(t.id, t.tenant, C.rentDue(s, t, month), C.rentPaid(s, t.id, month));
+      var p = person(t.id, t.tenant, C.rentDue(s, t, month), C.rentPaid(s, t.id, month), !C.rateAt(t.rates, month));
       if (month < s.settings.startMonth) { p.state = 'ok'; p.word = 'In church ledger'; }
       p.total = C.rentOwed(s, t, C.monthOf(C.today())); p.to = t.to;
       return p;
     });
   }
-  function person(id, name, due, paid) {
+  function person(id, name, due, paid, free) {            // free: stays without paying rent
     var left = C.money(Math.max(0, due - paid)), st = left === 0 ? 'ok' : paid > 0 ? 'part' : 'owe';
-    return { id: id, name: name, colour: colourOf(id), due: due, paid: paid, left: left, total: left, state: st, word: { ok: 'Paid', part: 'Part paid', owe: 'Not paid' }[st] };
+    var p = { id: id, name: name, colour: colourOf(id), due: due, paid: paid, left: left, total: left, state: st, word: { ok: 'Paid', part: 'Part paid', owe: 'Not paid' }[st] };
+    if (free && !paid) { p.free = true; p.word = 'No rent'; }
+    return p;
   }
   function unitName(id) { var u = S().units[id]; return u ? u.name : 'Removed unit'; }
   function options(map, selected) {
@@ -179,6 +181,8 @@
   }
   function fail(msg) { throw { friendly: msg }; }
   function needMoney(v, what) { var n = C.money(v); if (!(n > 0)) fail('Enter ' + what + '.'); return n; }
+  function needRent(v, what) { if (v === '' || v === undefined || !(+v >= 0)) fail('Enter ' + what + ', or 0 if they stay without paying.'); return C.money(v); }
+  var FREE_HINT = '<p class="bld-hint">Enter 0 for somebody who stays without paying rent.</p>';
   function needDate(v) { if (!/^\d{4}-\d{2}-\d{2}$/.test(v || '')) fail('Choose a date.'); return v; }
 
   modal.addEventListener('submit', function (e) {
@@ -245,7 +249,7 @@
           if (!u) return;
           if (!d['tenant_' + i]) fail('Enter a name for everybody you bring over.');
           if (u.kind === 'hotel' || u.kind === 'church') fail(u.name + ' is set as “' + KINDS[u.kind] + '”. Choose another room for ' + d['tenant_' + i] + '.');
-          var r = {}; r[d.start] = needMoney(d['rate_' + i], 'the rent for ' + d['tenant_' + i]);
+          var r = {}; r[d.start] = needRent(d['rate_' + i], 'the rent for ' + d['tenant_' + i]);
           changes.push(['tenancies/' + newId('t') + i, { unitId: uid, tenant: d['tenant_' + i], from: d.start, rates: r }]);
         });
         month = d.start > now ? d.start : now;
@@ -316,6 +320,17 @@
     var whole = !rects || (rects.length === 1 && C.same(rects, C.floorRects(null)));
     commit(pinned(spot.floor).concat([['floors/f' + spot.floor, whole ? null : { shape: rects }]]), label);
   }
+  // The outline of a floor as it stands: what was drawn and the rooms built beyond it
+  function outline(f) {
+    var deck = {}; areas(f).forEach(function (a) { if (a.kind === 'balcony') deck[a.id] = 1; });
+    return C.rectsOf(C.ground(floorShape(f), plan(f), function (id) { return deck[id]; }).floor);
+  }
+  function floorsDiffer(f) { var o = outline(f); return Object.keys(FLOORS).some(function (k) { return k !== f && !C.same(outline(k), o); }); }
+  function copyFloor() {
+    var o = outline(spot.floor), list = [];
+    Object.keys(FLOORS).forEach(function (f) { list = list.concat(pinned(f), [['floors/f' + f, { shape: o }]]); });
+    commit(list, 'Every floor now has the shape of the ' + FLOORS[spot.floor].toLowerCase());
+  }
   function patchPlace(coll, u, change, label) {
     var list = pinned(u.floor), path = coll + '/' + u.id, hit = list.filter(function (c) { return c[0] === path; })[0];
     if (!hit) { hit = [path, bare(u)]; delete hit[1].draft; list.push(hit); }
@@ -372,14 +387,14 @@
     var id = 'data-id="' + esc(u.id) + '"', ps = peopleIn(u.id), sum = function (k) { return C.money(ps.reduce(function (a, p) { return a + p[k]; }, 0)); };
     var add = btn('add-tenant', 'Add person', id, ps.length ? '' : 'btn-primary'), edit = btn('edit-unit', 'Edit room', id);
     if (!ps.length) return { state: 'empty', word: 'Empty', who: ready() ? 'Nobody here in ' + monthName(month, true) : 'Nobody here', money: u.rate ? 'Asking ' + cash(u.rate) + ' a month' : '', acts: add + edit, people: [] };
-    var left = sum('left'), paid = sum('paid'), total = sum('total'), state = left === 0 ? 'ok' : paid > 0 ? 'part' : 'owe', one = ps.length === 1;
-    return { state: state, word: one ? ps[0].word : left === 0 ? 'All paid' : paid > 0 ? 'Part paid' : 'Not paid', who: one ? ps[0].name : ps.length + ' people', people: ps,
-      money: left > 0 ? cash(left) + ' left for ' + monthName(month, true) : cash(sum('due')) + ' for ' + monthName(month, true), owes: left > 0,
-      note: (one ? '' : 'Together ' + cash(sum('due')) + ' a month. ') + (total > left ? 'Owes ' + cash(total) + ' in total up to now. ' : '') + (ready() ? '' : 'Rent is in the church ledger.'), acts: add + edit };
+    var left = sum('left'), paid = sum('paid'), total = sum('total'), state = left === 0 ? 'ok' : paid > 0 ? 'part' : 'owe', one = ps.length === 1, free = ps.every(function (p) { return p.free; });
+    return { state: state, word: one ? ps[0].word : free ? 'No rent' : left === 0 ? 'All paid' : paid > 0 ? 'Part paid' : 'Not paid', who: one ? ps[0].name : ps.length + ' people', people: ps,
+      money: free ? 'No rent to pay' : left > 0 ? cash(left) + ' left for ' + monthName(month, true) : cash(sum('due')) + ' for ' + monthName(month, true), owes: left > 0,
+      note: (one || free ? '' : 'Together ' + cash(sum('due')) + ' a month. ') + (total > left ? 'Owes ' + cash(total) + ' in total up to now. ' : '') + (ready() ? '' : 'Rent is in the church ledger.'), acts: add + edit };
   }
   function peopleHtml(ps) {
     return ps && ps.length ? '<div class="bx-chips">' + ps.map(function (p) {
-      return '<button type="button" class="bx-chip bx-who-chip" data-act="person" data-id="' + esc(p.id) + '"><i class="bx-face" style="background:#' + p.colour + '">' + esc(p.name.charAt(0).toUpperCase()) + '</i><b>' + esc(p.name) + '<small>' + cash(p.due) + ' a month</small></b><span><i class="bx-dot is-' + p.state + '"></i>' + esc(p.word) + '</span></button>';
+      return '<button type="button" class="bx-chip bx-who-chip" data-act="person" data-id="' + esc(p.id) + '"><i class="bx-face" style="background:#' + p.colour + '">' + esc(p.name.charAt(0).toUpperCase()) + '</i><b>' + esc(p.name) + '<small>' + (p.free ? 'Stays for free' : cash(p.due) + ' a month') + '</small></b><span><i class="bx-dot is-' + p.state + '"></i>' + esc(p.word) + '</span></button>';
     }).join('') + '</div>' : '';
   }
   function renderExplorer() {
@@ -427,7 +442,10 @@
     var plans = {};
     Object.keys(FLOORS).forEach(function (f) { plans[f] = plan(f); });
     paint(explorer.querySelector('.pl-tools'), planning ? toolsHtml() : '');
-    if (board) board.render(planning ? { floor: floorShape(spot.floor), selected: spot.unit, tool: tool, boxes: plans[spot.floor], rooms: onFloor(spot.floor).map(function (u) { return { id: u.id, name: u.name, kind: KINDS[u.kind], state: info[u.id].state, people: info[u.id].people || [] }; })
+    // the road keeps its distance from whatever is built furthest out, on any floor
+    var front = 0;
+    if (planning) Object.keys(FLOORS).forEach(function (f) { floorShape(f).concat(Object.keys(plans[f]).map(function (k) { return plans[f][k]; })).forEach(function (r) { if (r) front = Math.max(front, r.y + r.h); }); });
+    if (board) board.render(planning ? { id: spot.floor, road: front + 6, floor: floorShape(spot.floor), selected: spot.unit, tool: tool, boxes: plans[spot.floor], rooms: onFloor(spot.floor).map(function (u) { return { id: u.id, name: u.name, kind: KINDS[u.kind], state: info[u.id].state, people: info[u.id].people || [] }; })
       .concat(areas(spot.floor).map(function (a) { return { id: a.id, name: areaName(a), kind: a.name ? AREAS[a.kind] : '', area: a.kind, state: 'area', people: [] }; })) } : null);
 
     window.clRooms = { on: on, planning: planning, floor: spot.floor, room: spot.unit, floors: Object.keys(FLOORS).map(function (f) {
@@ -471,8 +489,8 @@
   function planCard(u, info) {
     var id = u ? 'data-id="' + esc(u.id) + '"' : '', name = FLOORS[spot.floor];
     if (tool === 'shape') return shapeHelp(u ? u.name : 'the ' + name.toLowerCase());
-    if (!u) return '<div class="bx-name">' + esc(name) + '</div><p class="bx-note">' + (tool ? 'Now drag on the plan to draw it, or tap an open space. You can draw over a room to take a corner of it.' : 'Choose what to add above the plan, then draw it. Drag anything to move it. Tap it to change its size or shape.') + '</p>' +
-      '<div class="bld-acts">' + btn('tool', 'Change floor shape', 'data-kind="shape"') + (store && S().floors['f' + spot.floor] ? btn('floor-plain', 'Back to a rectangle', '', 'btn-ghost') : '') + '</div>' + planFoot('');
+    if (!u) return '<div class="bx-name">' + esc(name) + '</div><p class="bx-note">' + (tool ? 'Now drag on the plan to draw it, or tap an open space. You can draw over a room to take a corner of it.' : 'Choose what to add above the plan, then draw it. Drag anything to move it. Tap it to change its size or shape.') + '</p>' + (tool ? '' : '<p class="bx-note"><b>Bigger building:</b> pull a corner of the floor. Drag an empty space to look around, and use + and − to zoom.</p>') +
+      '<div class="bld-acts">' + btn('tool', 'Change floor shape', 'data-kind="shape"') + (store && S().floors['f' + spot.floor] ? btn('floor-plain', 'Back to the first shape', '', 'btn-ghost') : '') + (!tool && floorsDiffer(spot.floor) ? btn('floor-all', 'Use on every floor') : '') + '</div>' + planFoot('');
     return backTo(u.floor) +
       '<div class="bx-fields"><label>Name<input name="room-name" ' + id + ' value="' + esc(u.name) + '" maxlength="40" autocomplete="off" enterkeyhint="done"></label><label>Used as<select name="room-kind" ' + id + '>' + options(KINDS, u.kind) + '</select></label></div><p class="bld-error" role="alert"></p>' +
       peopleHtml(info[u.id].people) + '<div class="bld-acts">' + (u.kind === 'room' || u.kind === 'shop' ? btn('add-tenant', 'Add person', id) : '') + btn('tool', 'Change shape', 'data-kind="shape"') + btn('remove-room', 'Remove room', id, 'btn-ghost') + '</div>' + planFoot('');
@@ -527,8 +545,8 @@
     var ps = peopleIn(u.id);
     if (!ps.length) return '<tr data-key="' + esc(u.id) + '">' + name + '<td>Empty</td><td>' + (u.rate ? 'Asking ' + cash(u.rate) : '–') + '</td><td>–</td><td>' + badge('Empty', '') + '</td><td class="bld-acts">' + btn('add-tenant', 'Add person', id, 'btn-primary') + btn('edit-unit', 'Edit', id) + '</td></tr>';
     return ps.map(function (p, i) {
-      var state = badge(p.word, month < s.settings.startMonth ? '' : { ok: 'badge-settled', part: 'badge-partial', owe: 'badge-unpaid' }[p.state]);
-      return '<tr data-key="' + esc(u.id + (i ? p.id : '')) + '">' + (i ? '<td><div class="bld-kind">Also in ' + esc(u.name) + '</div></td>' : name.replace('</td>', '<button type="button" class="link-btn" data-act="add-tenant" ' + id + '>Add another person</button></td>')) + '<td>' + esc(p.name) + (p.to ? '<div class="bld-kind">Leaves after ' + esc(monthName(p.to, true)) + '</div>' : '') + '</td><td>' + cash(p.due) + '</td><td>' + cash(p.paid) + '</td><td>' + state + '</td><td class="bld-acts">' +
+      var state = badge(p.word, p.free || month < s.settings.startMonth ? '' : { ok: 'badge-settled', part: 'badge-partial', owe: 'badge-unpaid' }[p.state]);
+      return '<tr data-key="' + esc(u.id + (i ? p.id : '')) + '">' + (i ? '<td><div class="bld-kind">Also in ' + esc(u.name) + '</div></td>' : name.replace('</td>', '<button type="button" class="link-btn" data-act="add-tenant" ' + id + '>Add another person</button></td>')) + '<td>' + esc(p.name) + (p.to ? '<div class="bld-kind">Leaves after ' + esc(monthName(p.to, true)) + '</div>' : '') + '</td><td>' + (p.free ? '–' : cash(p.due)) + '</td><td>' + (p.free ? '–' : cash(p.paid)) + '</td><td>' + state + '</td><td class="bld-acts">' +
         (p.left > 0 ? btn('pay-rent', 'Record rent', 'data-id="' + esc(p.id) + '" data-month="' + month + '"', 'btn-primary') : '') + btn('tenancy', 'Open', 'data-id="' + esc(p.id) + '"') + '</td></tr>';
     }).join('');
   }
@@ -588,10 +606,10 @@
       field('Name', '<input name="tenant" required maxlength="60">') +
       '<div class="bld-two">' + field('Pays rent from', '<select name="from">' + options(monthChoices(C.addMonths(from, -2) < S().settings.startMonth ? S().settings.startMonth : C.addMonths(from, -2), 12), from) + '</select>') + field('Their monthly rent', moneyInput('rate', others.length ? '' : u.rate || '', 'required')) + '</div>' +
       '<div class="bld-two">' + field('Advance / deposit received', moneyInput('deposit', '')) + field('Received on', '<input type="date" name="date" value="' + C.today() + '">') + '</div>' +
-      '<p class="bld-hint">The deposit is money you may have to give back, so it is kept apart from income.</p>', 'Add person'),
+      FREE_HINT + '<p class="bld-hint">The deposit is money you may have to give back, so it is kept apart from income.</p>', 'Add person'),
       function (d) {
         if (!d.tenant) fail('Enter the tenant’s name.');
-        var rate = needMoney(d.rate, 'the monthly rent');
+        var rate = needRent(d.rate, 'the monthly rent');
         var id = newId('t'), rates = {}; rates[d.from] = rate;
         var changes = [['tenancies/' + id, { unitId: unitId, tenant: d.tenant, from: d.from, rates: rates }]];
         if (C.money(d.deposit) > 0) changes.push(['deposits/' + newId('d'), { tenancyId: id, kind: 'in', amount: C.money(d.deposit), date: needDate(d.date) }]);
@@ -605,11 +623,11 @@
     openModal('New person in ' + u.name, form(
       (others.length ? '<p class="bld-hint">Sharing with ' + esc(others.join(', ')) + '. Everybody has their own rent and payments.</p>' : '') +
       '<div class="bld-two">' + field('Name', '<input name="tenant" required maxlength="60">') + field('Their monthly rent', moneyInput('rate', others.length ? '' : u.rate || '', 'required')) + '</div>' +
-      '<p class="bld-hint">They are added to the church ledger and to the Rents page.</p>', 'Add person'),
+      FREE_HINT + '<p class="bld-hint">They are added to the church ledger and to the Rents page.</p>', 'Add person'),
       function (d) {
         if (!d.tenant) fail('Enter a name.');
         if (!store.status.loaded) fail('Connect to the internet first.');
-        var rate = needMoney(d.rate, 'the monthly rent'), id = addChurchTenant(d.tenant, rate);
+        var rate = needRent(d.rate, 'the monthly rent'), id = addChurchTenant(d.tenant, rate);
         return commit([['places/' + id, { unitId: u.id }]], '', id).then(function () { say(d.tenant + ' added to ' + u.name); closeModal(); render(); });
       });
   }
@@ -625,7 +643,7 @@
     openModal(churchName(id), form(
       field('Name', '<input name="tenant" required maxlength="60" value="' + esc(churchName(id)) + '">') +
       (move ? field('Room', '<select name="room">' + options(roomChoices(here), here) + '</select>') : '') +
-      '<p class="bld-hint">Pays ' + cash(db.settings.tenantRates[id]) + ' a month. Change the rent in “Rooms in the church ledger” on the Building page.</p>' +
+      '<p class="bld-hint">' + (C.money(db.settings.tenantRates[id]) ? 'Pays ' + cash(db.settings.tenantRates[id]) + ' a month' : 'Stays without paying rent') + '. Change the rent in “Rooms in the church ledger” on the Building page.</p>' +
       '<div class="bld-acts">' + btn('go-rents', 'See their rent') + '</div>', 'Save'),
       function (d) {
         if (!d.tenant) fail('Enter a name.');
@@ -648,10 +666,10 @@
     C.list(s.deposits).forEach(function (d) { if (d.tenancyId === id) pays.push({ date: d.date, text: { in: 'Deposit received', back: 'Deposit given back', kept: 'Deposit kept as income' }[d.kind], amount: d.kind === 'in' ? d.amount : -d.amount, path: 'deposits/' + d.id }); });
     pays.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
     openModal(t.tenant, '<p class="bld-hint">' + esc(unitName(t.unitId)) + ', since ' + esc(monthName(t.from)) + (t.to ? ', leaves after ' + esc(monthName(t.to)) : '') + '</p>' +
-      '<div class="payments-summary">' + sumItem('Monthly rent', cash(C.rateAt(t.rates, t.to && t.to < now ? t.to : now))) + sumItem('Owes now', cash(C.rentOwed(s, t, now)), C.rentOwed(s, t, now) > 0 ? 'remaining' : 'settled') + sumItem('Deposit held', cash(held)) + '</div>' +
+      '<div class="payments-summary">' + sumItem('Monthly rent', C.rateAt(t.rates, t.to && t.to < now ? t.to : now) ? cash(C.rateAt(t.rates, t.to && t.to < now ? t.to : now)) : 'No rent') + sumItem('Owes now', cash(C.rentOwed(s, t, now)), C.rentOwed(s, t, now) > 0 ? 'remaining' : 'settled') + sumItem('Deposit held', cash(held)) + '</div>' +
       '<div class="bld-acts bld-acts-row">' + btn('deposit', 'Deposit', key) + btn('change-rent', 'Change rent', key) + btn('rename-tenant', 'Edit name', key) + btn('move-person', 'Change room', key) + (t.to ? btn('stay', 'Tenant stays', key) : btn('leave', 'Tenant leaves', key)) + '</div>' +
       '<h4 class="bld-sub">Rent by month</h4><div class="bld-lines">' + (rows.length ? rows.map(function (r) {
-        return '<div class="bld-line"><span>' + esc(monthName(r.month)) + '<small>' + (r.left ? cash(r.left) + ' left of ' + cash(r.due) : cash(r.due) + ' paid') + '</small></span><span class="bld-acts">' + (r.left ? btn('waive', 'Let off', key + ' data-month="' + esc(r.month) + '"', 'btn-ghost') + btn('pay-rent', 'Record rent', key + ' data-month="' + esc(r.month) + '"', 'btn-primary') : badge('Paid', 'badge-settled')) + '</span></div>';
+        return '<div class="bld-line"><span>' + esc(monthName(r.month)) + '<small>' + (r.left ? cash(r.left) + ' left of ' + cash(r.due) : r.due || r.paid ? cash(r.due) + ' paid' : 'Nothing to pay') + '</small></span><span class="bld-acts">' + (r.left ? btn('waive', 'Let off', key + ' data-month="' + esc(r.month) + '"', 'btn-ghost') + btn('pay-rent', 'Record rent', key + ' data-month="' + esc(r.month) + '"', 'btn-primary') : r.due || r.paid ? badge('Paid', 'badge-settled') : badge('No rent', '')) + '</span></div>';
       }).join('') : '<p class="bld-hint">Rent starts in ' + esc(monthName(t.from)) + '.</p>') + '</div>' +
       '<h4 class="bld-sub">Money received and returned</h4><div class="bld-lines">' + linesHtml(pays, 'Nothing recorded yet.') + '</div>', null, true);
     reopen = function () { openTenancy(id); };
@@ -698,11 +716,11 @@
     var t = get('tenancies', id), keep = reopen, now = C.monthOf(C.today()), first = t.from > S().settings.startMonth ? t.from : S().settings.startMonth;
     openModal('Change rent: ' + t.tenant, form(
       '<div class="bld-two">' + field('New monthly rent', moneyInput('rate', C.rateAt(t.rates, now), 'required')) + field('Starting from', '<select name="from">' + options(monthChoices(first, Math.max(12, (parseInt(now.slice(0, 4), 10) - parseInt(first.slice(0, 4), 10)) * 12 + 18)), C.addMonths(now, 1) > first ? C.addMonths(now, 1) : first) + '</select>') + '</div>' +
-      '<p class="bld-hint">Months before this keep the old rent.</p>', 'Save', true),
+      '<p class="bld-hint">Months before this keep the old rent. Enter 0 if they stop paying rent.</p>', 'Save', true),
       function (d) {
         var rates = {}, old = t.rates || {};
         Object.keys(old).forEach(function (m) { if (m < d.from) rates[m] = old[m]; });
-        rates[d.from] = needMoney(d.rate, 'the new rent');
+        rates[d.from] = needRent(d.rate, 'the new rent');
         return save([['tenancies/' + id, bare(Object.assign({}, get('tenancies', id), { rates: rates }))]]).then(done);
       });
     reopen = keep;
@@ -1045,6 +1063,7 @@
       if (tool && tool !== 'shape') { spot.unit = ''; if (ev && ev.detail === 0 && ev.isTrusted) { addPlace(); return; } }
       renderExplorer();
     },
+    'floor-all': function () { copyFloor(); },
     'floor-plain': function () { setFloor(null, FLOORS[spot.floor] + ' is a rectangle again'); },
     'remove-area': function (e) { var a = area(e.dataset.id); if (!a) return; spot.unit = ''; patchPlace('areas', a, null, areaName(a) + ' removed'); },
     'remove-room': function (e) {

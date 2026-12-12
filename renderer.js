@@ -2438,8 +2438,9 @@ function renderTenants() {
       const val = Math.max(0, parseFloat(inputRate.value) || 0);
       db.settings.tenantRates[tId] = val;
       
-      // Update amounts for months where it is paid (re-aligns active rates)
-      Object.keys(db.months).forEach(m => {
+      // Update amounts for months where it is paid (re-aligns active rates).
+      // Going to 0 means they stay for free from now on: what they already paid stays.
+      if (val > 0) Object.keys(db.months).forEach(m => {
         if (db.months[m].tenants[tId] && db.months[m].tenants[tId].paid) {
           db.months[m].tenants[tId].amount = val;
         }
@@ -2699,7 +2700,7 @@ function setupEventListeners() {
             "Month": mKey,
             "Room Name": db.settings.tenantNames[tId] || tId,
             "Monthly Rent Base (Rs)": db.settings.tenantRates[tId] || 0.00,
-            "Settled": t.paid ? "PAID" : "UNPAID",
+            "Settled": t.paid ? "PAID" : parseFloat(db.settings.tenantRates[tId]) > 0 ? "UNPAID" : "NO RENT",
             "Payment Sunday Allocation": t.paid ? t.paymentDate : "N/A",
             "Amount Received (Rs)": t.paid ? t.amount : 0.00
           });
