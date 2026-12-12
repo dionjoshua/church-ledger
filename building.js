@@ -63,7 +63,15 @@
     if (n && st.error) return '<div class="bld-notice"><span>' + n + (n === 1 ? ' change is' : ' changes are') + ' saved on this device only, waiting for the internet.</span>' + btn('retry', 'Try again') + '</div>';
     return '';
   }
+  // Redraw only when something really changed, so background checks never
+  // interrupt an animation, a tap or the keyboard.
+  function paint(root, html) {
+    if (root._html === html) return;
+    root._html = html;
+    root.innerHTML = html;
+  }
   function save(changes) {
+    window.dispatchEvent(new CustomEvent('cl:building-save', { detail: changes }));   // display only
     return store.save(changes).catch(function (e) { alert(e.message); });
   }
 
@@ -180,18 +188,18 @@
     if (!store || !ready()) {
       addBtn.style.display = 'none';
       legacy.style.display = '';
-      if (!store || (!store.status.loaded && !store.status.error)) bldRoot.innerHTML = '<div class="tile bld-setup"><p class="tile-sub">Loading the building records…</p></div>';
-      else if (!store.status.loaded) bldRoot.innerHTML = '<div class="tile bld-setup"><div class="tile-title">Can’t reach the building records</div><p class="tile-sub">Check the internet connection.</p>' + btn('retry', 'Try again', '', 'btn-primary') + '</div>';
-      else bldRoot.innerHTML = setupCard();
+      if (!store || (!store.status.loaded && !store.status.error)) paint(bldRoot, '<div class="tile bld-setup"><p class="tile-sub">Loading the building records…</p></div>');
+      else if (!store.status.loaded) paint(bldRoot, '<div class="tile bld-setup"><div class="tile-title">Can’t reach the building records</div><p class="tile-sub">Check the internet connection.</p>' + btn('retry', 'Try again', '', 'btn-primary') + '</div>');
+      else paint(bldRoot, setupCard());
       return;
     }
     addBtn.style.display = '';
     legacy.style.display = tab === 'before' ? '' : 'none';
     var tabs = [['units', 'Shops & rooms'], ['account', 'Account'], ['before', 'Before ' + monthName(S().settings.startMonth, true)]];
-    bldRoot.innerHTML = saveLine() + '<div class="bld-bar"><div class="flow-switch-container bld-tabs">' + tabs.map(function (t) {
+    paint(bldRoot, saveLine() + '<div class="bld-bar"><div class="flow-switch-container bld-tabs">' + tabs.map(function (t) {
       return '<button type="button" class="flow-tab' + (tab === t[0] ? ' active' : '') + '" data-act="tab" data-tab="' + t[0] + '">' + esc(t[1]) + '</button>';
     }).join('') + '</div>' + (tab === 'before' ? '' : stepper('month', monthName(month))) + '</div>' +
-      (tab === 'units' ? unitsHtml() : tab === 'account' ? accountHtml() : '<p class="bld-hint bld-before">These rooms belong to the church ledger, up to ' + esc(monthName(C.addMonths(S().settings.startMonth, -1))) + '. Changing a rent here also changes past months already marked paid.</p>');
+      (tab === 'units' ? unitsHtml() : tab === 'account' ? accountHtml() : '<p class="bld-hint bld-before">These rooms belong to the church ledger, up to ' + esc(monthName(C.addMonths(S().settings.startMonth, -1))) + '. Changing a rent here also changes past months already marked paid.</p>'));
   }
 
   function unitsHtml() {
@@ -219,13 +227,13 @@
   function unitRow(u) {
     var s = S(), id = 'data-id="' + esc(u.id) + '"';
     var name = '<td><strong>' + esc(u.name) + '</strong><div class="bld-kind">' + KINDS[u.kind] + '</div></td>';
-    if (u.kind === 'church') return '<tr>' + name + '<td>The church</td><td>–</td><td>–</td><td></td><td class="bld-acts">' + btn('edit-unit', 'Edit', id) + '</td></tr>';
-    if (u.kind === 'hotel') return '<tr>' + name + '<td>See the Hotel page</td><td>' + cash(u.rate) + ' a night</td><td>–</td><td></td><td class="bld-acts">' + btn('edit-unit', 'Edit', id) + '</td></tr>';
+    if (u.kind === 'church') return '<tr data-key="' + esc(u.id) + '">' + name + '<td>The church</td><td>–</td><td>–</td><td></td><td class="bld-acts">' + btn('edit-unit', 'Edit', id) + '</td></tr>';
+    if (u.kind === 'hotel') return '<tr data-key="' + esc(u.id) + '">' + name + '<td>See the Hotel page</td><td>' + cash(u.rate) + ' a night</td><td>–</td><td></td><td class="bld-acts">' + btn('edit-unit', 'Edit', id) + '</td></tr>';
     var t = C.tenancyFor(s, u.id, month);
-    if (!t) return '<tr>' + name + '<td>Empty</td><td>' + (u.rate ? 'Asking ' + cash(u.rate) : '–') + '</td><td>–</td><td>' + badge('Empty', '') + '</td><td class="bld-acts">' + btn('add-tenant', 'Add tenant', id, 'btn-primary') + btn('edit-unit', 'Edit', id) + '</td></tr>';
+    if (!t) return '<tr data-key="' + esc(u.id) + '">' + name + '<td>Empty</td><td>' + (u.rate ? 'Asking ' + cash(u.rate) : '–') + '</td><td>–</td><td>' + badge('Empty', '') + '</td><td class="bld-acts">' + btn('add-tenant', 'Add tenant', id, 'btn-primary') + btn('edit-unit', 'Edit', id) + '</td></tr>';
     var due = C.rentDue(s, t, month), paid = C.rentPaid(s, t.id, month), left = C.money(Math.max(0, due - paid));
     var state = month < s.settings.startMonth ? badge('In church ledger', '') : left === 0 ? badge('Paid', 'badge-settled') : paid > 0 ? badge('Part paid', 'badge-partial') : badge('Not paid', 'badge-unpaid');
-    return '<tr>' + name + '<td>' + esc(t.tenant) + (t.to ? '<div class="bld-kind">Leaves after ' + esc(monthName(t.to, true)) + '</div>' : '') + '</td><td>' + cash(due) + '</td><td>' + cash(paid) + '</td><td>' + state + '</td><td class="bld-acts">' +
+    return '<tr data-key="' + esc(u.id) + '">' + name + '<td>' + esc(t.tenant) + (t.to ? '<div class="bld-kind">Leaves after ' + esc(monthName(t.to, true)) + '</div>' : '') + '</td><td>' + cash(due) + '</td><td>' + cash(paid) + '</td><td>' + state + '</td><td class="bld-acts">' +
       (left > 0 ? btn('pay-rent', 'Record rent', 'data-id="' + esc(t.id) + '" data-month="' + month + '"', 'btn-primary') : '') + btn('tenancy', 'Open', 'data-id="' + esc(t.id) + '"') + '</td></tr>';
   }
 
@@ -515,13 +523,13 @@
     var add = document.getElementById('hotel-add-booking');
     if (!ready()) {
       add.style.display = 'none';
-      hotelRoot.innerHTML = '<div class="tile bld-setup"><div class="tile-title">Set up the building first</div><p class="tile-sub">Then add your hotel rooms and start taking bookings.</p>' + btn('go-building', 'Go to Building', '', 'btn-primary') + '</div>';
+      paint(hotelRoot, '<div class="tile bld-setup"><div class="tile-title">Set up the building first</div><p class="tile-sub">Then add your hotel rooms and start taking bookings.</p>' + btn('go-building', 'Go to Building', '', 'btn-primary') + '</div>');
       return;
     }
     var rooms = units('hotel');
     add.style.display = rooms.length ? '' : 'none';
     if (!rooms.length && !Object.keys(S().bookings).length) {
-      hotelRoot.innerHTML = saveLine() + '<div class="tile bld-setup"><div class="tile-title">Add your hotel rooms</div><p class="tile-sub">Give each room a name and a price per night. You can add several at once.</p>' + btn('add-unit', 'Add hotel rooms', 'data-kind="hotel"', 'btn-primary') + '</div>';
+      paint(hotelRoot, saveLine() + '<div class="tile bld-setup"><div class="tile-title">Add your hotel rooms</div><p class="tile-sub">Give each room a name and a price per night. You can add several at once.</p>' + btn('add-unit', 'Add hotel rooms', 'data-kind="hotel"', 'btn-primary') + '</div>');
       return;
     }
     var s = S(), day = C.today(), all = C.list(s.bookings);
@@ -531,9 +539,9 @@
     var free = rooms.filter(function (r) { return !busy[r.id]; }).length;
     var arriving = live.filter(function (b) { return b.in === day && !b.arrived; }).length, leaving = live.filter(function (b) { return b.out === day && !b.leftOn; }).length;
     var owed = live.reduce(function (a, b) { return a + C.bookingOwed(s, b); }, 0);
-    hotelRoot.innerHTML = saveLine() +
+    paint(hotelRoot, saveLine() +
       '<div class="tile bld-figs">' + fig('Rooms free tonight', free + ' of ' + rooms.length) + fig('Arriving today', String(arriving)) + fig('Leaving today', String(leaving)) + fig('Owed by guests', cash(owed), '', owed > 0 ? 'is-neg' : '') + '</div>' +
-      calendarHtml(rooms, live) + bookingsHtml(all, day);
+      calendarHtml(rooms, live) + bookingsHtml(all, day));
   }
   function calendarDays() { return hotelRoot.clientWidth && hotelRoot.clientWidth < 760 ? 7 : 14; }
   function calendarHtml(rooms, live) {
@@ -573,7 +581,7 @@
       '<table class="roster-table"><thead><tr><th>Guest</th><th>Room</th><th>Stay</th><th>Total</th><th>Owes</th><th>Status</th><th></th></tr></thead><tbody>' +
       (pick.length ? pick.slice(0, 60).map(function (b) {
         var n = C.nights(b.in, b.out), owes = C.bookingOwed(s, b);
-        return '<tr><td><strong>' + esc(b.guest) + '</strong></td><td>' + esc(unitName(b.unitId)) + '</td><td>' + esc(dayName(b.in)) + ' – ' + esc(dayName(b.out)) + '<div class="bld-kind">' + n + (n === 1 ? ' night' : ' nights') + '</div></td><td>' + cash(C.bookingTotal(b)) + '</td><td class="' + (owes > 0 ? 'is-neg' : '') + '">' + cash(owes) + '</td><td>' + stageBadge(b) + '</td><td class="bld-acts">' + quickAction(b, day) + btn('booking', 'Open', 'data-id="' + esc(b.id) + '"') + '</td></tr>';
+        return '<tr data-key="' + esc(b.id) + '"><td><strong>' + esc(b.guest) + '</strong></td><td>' + esc(unitName(b.unitId)) + '</td><td>' + esc(dayName(b.in)) + ' – ' + esc(dayName(b.out)) + '<div class="bld-kind">' + n + (n === 1 ? ' night' : ' nights') + '</div></td><td>' + cash(C.bookingTotal(b)) + '</td><td class="' + (owes > 0 ? 'is-neg' : '') + '">' + cash(owes) + '</td><td>' + stageBadge(b) + '</td><td class="bld-acts">' + quickAction(b, day) + btn('booking', 'Open', 'data-id="' + esc(b.id) + '"') + '</td></tr>';
       }).join('') : '<tr><td colspan="7">No bookings here.</td></tr>') + '</tbody></table>' + (extra ? '<p class="bld-hint bld-pad">' + extra + ' older bookings are not shown. They are all in the Excel export.</p>' : '') + '</div>';
   }
   function stageBadge(b) {

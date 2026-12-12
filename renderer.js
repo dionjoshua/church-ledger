@@ -734,6 +734,7 @@ function recalculateLedger(skipSave = false) {
   if (!skipSave) {
     // Sync with main process database file (or browser-bridge cloud sync)
     window.electronAPI.saveData(db);
+    window.dispatchEvent(new Event('cl:save'));   // display only: the logo blinks
   }
 
   // Update UI Elements
@@ -960,6 +961,7 @@ function drawChart(weeksData = db.weeks) {
 
   // 2. Plot X-axis ticks (months)
   let lastMonth = '';
+  let lastLabelX = -Infinity;
   dataPoints.forEach((d, idx) => {
     const xCoor = padding.left + (idx / (dataPoints.length - 1 || 1)) * plotWidth;
     const dateObj = new Date(d.date + 'T00:00:00');
@@ -976,6 +978,8 @@ function drawChart(weeksData = db.weeks) {
       tick.setAttribute('class', 'chart-axis-line');
       svg.appendChild(tick);
 
+      if (xCoor - lastLabelX < 52) return;   // narrow screens: skip labels that would overlap
+      lastLabelX = xCoor;
       const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
       text.setAttribute('x', xCoor);
       text.setAttribute('y', height - padding.bottom + 20);
