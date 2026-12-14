@@ -22,8 +22,10 @@
  *   entries      {kind: cost|income, category, description, amount, date, month}
  *   transfers    {dir: toChurch|fromChurch, amount, date, week}
  *   functions    {name, date (optional), finished: date} a church programme with its own money (functions.js)
- *   functionMoney {functionId, kind: in|out|move, note, amount, date, to: the other function when moved}
- *   settings     {startMonth, openingBalance, landlordRates: {month: amount}}
+ *   functionMoney {functionId, kind: in|out|move|toChurch|fromChurch, note, amount, date,
+ *                 to: the other function when moved, week: the Sunday in the church ledger}
+ *   settings     {startMonth, openingBalance, landlordRates: {month: amount},
+ *                 churchUntil: the last month whose room rent stays in the church ledger}
  */
 (function (global) {
   'use strict';
@@ -347,13 +349,21 @@
   }
   function landlordMonth(s, m) {
     var due = m >= (s.settings.startMonth || '') ? rateAt(s.settings.landlordRates, m) : 0;
-    var paid = landlordPaid(s, m);
-    return { month: m, due: due, paid: paid, left: money(Math.max(0, due - paid)) };
+    var church = due ? money(Calc.churchPaid(m)) : 0, paid = money(landlordPaid(s, m) + church);
+    return { month: m, due: due, paid: paid, church: church, left: money(Math.max(0, due - paid)) };
   }
   function landlordOwed(s, upTo) {
     var t = 0;
     for (var m = s.settings.startMonth; m && m <= upTo; m = addMonths(m, 1)) t += landlordMonth(s, m).left;
     return money(t);
+  }
+
+  // Last month whose room rent belongs to the church ledger
+  function churchUntil(s) { return s.settings.churchUntil || (s.settings.startMonth ? addMonths(s.settings.startMonth, -1) : ''); }
+  // Can the building pay its landlord up to a month from its own money?
+  function bills(s, upTo) {
+    var have = balance(s), owed = landlordOwed(s, upTo), rent = sum(list(s.tenancies), function (t) { return rentOwed(s, t, upTo); });
+    return { have: have, owed: owed, after: money(have - owed), rent: rent };
   }
 
   // ── The building account ───────────────────────────────────────────────────
@@ -386,6 +396,8 @@
     same: function (a, b) { return stable(a) === stable(b); },
     PLAN: PLAN, isFree: isFree, onPlan: onPlan, findSpot: findSpot, planFloor: planFloor, moveBox: moveBox, resizeBox: resizeBox, putBox: putBox, shapeBox: shapeBox, shapeFloor: shapeFloor, floorBox: floorBox, resizeFloor: resizeFloor, around: around,
     parts: parts, squares: squares, rectsOf: rectsOf, mainRect: mainRect, edges: edges, ground: ground, floorRects: floorRects, placeOf: placeOf, square: at,
+    // What the church paid the landlord itself, from the church ledger. building.js fills this in.
+    churchPaid: function () { return 0; }, churchUntil: churchUntil, bills: bills,
     landlordMonth: landlordMonth, landlordOwed: landlordOwed, movements: movements, balance: balance, statement: statement
   };
 
@@ -395,7 +407,7 @@
     var out = [];
     list(s.functionMoney).forEach(function (m) {
       var line = function (amount, other) { out.push({ id: m.id, kind: m.kind, note: m.note || '', date: m.date, amount: money(amount), other: other }); };
-      if (m.functionId === id) line(m.kind === 'in' ? m.amount : -m.amount, m.to);
+      if (m.functionId === id) line(m.kind === 'in' || m.kind === 'fromChurch' ? m.amount : -m.amount, m.to);
       else if (m.kind === 'move' && m.to === id) line(m.amount, m.functionId);
     });
     return out.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1; });

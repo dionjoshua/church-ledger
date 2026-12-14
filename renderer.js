@@ -193,6 +193,8 @@ function applyProfileCustomizations() {
   if (govTab) govTab.style.display = isPersonal ? 'none' : 'flex';
   const hotelTab = document.querySelector('.nav-item[data-view="hotel"]');
   if (hotelTab) hotelTab.style.display = isPersonal ? 'none' : 'flex';
+  const sides = document.querySelector('.sides');
+  if (sides) sides.hidden = isPersonal;
   const rentsTab = document.querySelector('.nav-item[data-view="rents"]');
   if (rentsTab) rentsTab.style.display = isPersonal ? 'none' : 'flex';
   
@@ -831,8 +833,24 @@ function updateTitheAutocompleteDatalists() {
 
 // --- 2. NAVIGATION & VIEWS ---
 
+// The app has two sides: the church, and the building with its shops, rooms and hotel.
+// Only the tabs of one side show at a time.
+const SIDE_OF = { dashboard: 'church', grid: 'church', governance: 'church', account: 'building', rents: 'building', tenants: 'building', hotel: 'building' };
+const lastOnSide = { church: 'dashboard', building: 'account' };
+function showSide(side) {
+  const tabs = document.querySelector('.tabs');
+  tabs.setAttribute('data-side', side);
+  tabs.querySelectorAll('.side-btn').forEach(b => {
+    const on = b.getAttribute('data-side') === side;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', on);
+  });
+  lastOnSide[SIDE_OF[currentView]] = currentView;
+}
+
 function switchView(viewName) {
   currentView = viewName;
+  showSide(SIDE_OF[viewName]);
   
   // Update sidebar active states
   const allNavItems = document.querySelectorAll('.nav-item');
@@ -851,6 +869,7 @@ function switchView(viewName) {
     rents: document.getElementById('view-rents'),
     tenants: document.getElementById('view-tenants'),
     hotel: document.getElementById('view-hotel'),
+    account: document.getElementById('view-account'),
     governance: document.getElementById('view-governance')
   };
   Object.keys(allViews).forEach(key => {
@@ -876,7 +895,7 @@ function switchView(viewName) {
   } else if (viewName === 'tenants') {
     renderTenants();
     if (window.Building) window.Building.render();
-  } else if (viewName === 'hotel') {
+  } else if (viewName === 'hotel' || viewName === 'account') {
     if (window.Building) window.Building.render();
   }
 }
@@ -1438,8 +1457,8 @@ function renderGrid() {
         } else {
           td.textContent = cellVal;
         }
-        if (col.id === 'buildingTransfer') {
-          td.title = 'Money moved from the building account. Change it on the Building page.';
+        if (col.id === 'buildingTransfer' || col.id === 'functionTransfer') {
+          td.title = col.id === 'functionTransfer' ? 'Money moved from a function. Change it under Functions.' : 'Money moved from the building account. Change it on the building’s Account page.';
         } else {
           td.classList.add('cell-editable');
           td.addEventListener('dblclick', () => makeCellEditable(td, dateKey, col.id, col.type));
@@ -2588,6 +2607,13 @@ function setupEventListeners() {
 
   // Navigation tabs (dynamically queried to ensure all items are found)
   const allNavItems = document.querySelectorAll('.nav-item');
+  document.querySelectorAll('.side-btn').forEach(b => b.addEventListener('click', () => {
+    const side = b.getAttribute('data-side');
+    if (side === SIDE_OF[currentView]) return;
+    const view = lastOnSide[side];
+    showSide(side);      // the tab has to be visible before it is pressed
+    document.querySelector(`.nav-item[data-view="${view}"]`).click();
+  }));
   allNavItems.forEach(item => {
     item.addEventListener('click', (e) => {
       e.preventDefault();
@@ -2675,7 +2701,7 @@ function setupEventListeners() {
 
         // Custom columns
         db.settings.columns.forEach(col => {
-          if ((col.editable || col.id === 'buildingTransfer') && col.id !== 'offering') {
+          if ((col.editable || col.id === 'buildingTransfer' || col.id === 'functionTransfer') && col.id !== 'offering') {
             rowObj[col.label] = (w.customCells && w.customCells[col.id]) || '';
           }
         });
