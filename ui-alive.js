@@ -159,6 +159,9 @@
         every(4, 8, comet);
       };
       s.tap = function () { comet(); gsap.delayedCall(0.18, comet); gsap.fromTo(els[0], { scale: 1 }, { scale: 1.07, duration: 0.25, yoyo: true, repeat: 1, ease: 'power2.out' }); };
+    } else if (name === 'account') {                  // the pig breathes, and hops when tapped
+      s.start = function () { keep(gsap.fromTo(els[0], { attr: { r: 230 } }, { attr: { r: 244 }, duration: 2.4, ease: 'sine.inOut', yoyo: true, repeat: -1 })); };
+      s.tap = function () { els.forEach(function (e, i) { gsap.fromTo(e, { y: 0 }, { y: -34, duration: 0.2, delay: i * 0.03, yoyo: true, repeat: 1, ease: 'power2.out' }); }); };
     } else if (name === 'governance') {               // arches rise and settle, one inside the other
       s.start = function () { els.forEach(function (e, i) { keep(gsap.fromTo(e, { y: 0 }, { y: -16 - i * 9, duration: 2.8, delay: i * 0.35, ease: 'sine.inOut', yoyo: true, repeat: -1 })); }); };
       s.tap = function () { els.forEach(function (e, i) { gsap.fromTo(e, { scaleY: 1 }, { scaleY: 1.14, transformOrigin: '50% 100%', duration: 0.24, delay: i * 0.08, yoyo: true, repeat: 1, ease: 'power2.out' }); }); };

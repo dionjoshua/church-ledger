@@ -617,7 +617,7 @@
   // s.t seconds, s.tap seconds since the last tap (large when idle)
   function goldCoin(r) { push(); size(r); draw(shape.coin, C.gold, METAL); push(); rx(PI / 2); move(0, 0, 0.14); draw(shape.thin, C.amber, METAL); move(0, 0, -0.28); draw(shape.thin, C.amber, METAL); pop(); pop(); }
   // ground, grass and hill colours of the town, by page
-  var TOWN = { dashboard: ['b8f15f', '8fd032', '6fb32a'], grid: ['2f54ff', '5f7bff', '3d5cf0'], rents: ['3fd8c6', '26c2b0', '17a594'], tenants: ['ff6b3a', 'ff8a5e', 'e0521f'], hotel: ['ff9fc6', 'fb85b4', 'e8629a'], governance: ['ffd034', 'f3bb0c', 'dd9f00'] };
+  var TOWN = { dashboard: ['b8f15f', '8fd032', '6fb32a'], grid: ['2f54ff', '5f7bff', '3d5cf0'], rents: ['3fd8c6', '26c2b0', '17a594'], account: ['a98bff', '9273f5', '7a58e0'], tenants: ['ff6b3a', 'ff8a5e', 'e0521f'], hotel: ['ff9fc6', 'fb85b4', 'e8629a'], governance: ['ffd034', 'f3bb0c', 'dd9f00'] };
   Object.keys(TOWN).forEach(function (k) { TOWN[k] = TOWN[k].map(rgb); });
   // The models on the other pages have feelings too
   function moodOf(s) {
@@ -709,6 +709,27 @@
         pop();
       });
       push(); move(0.95, -0.9 + sin(t * 1.4) * 0.09, 0.5); ry(t * 1.6); rx(PI / 2); goldCoin(0.27); pop();
+    } },
+
+    // A pig that eats the building's money: every tap feeds it, and a full pig shakes it all out
+    account: { field: rgb('a98bff'), tilt: 0.14, floor: -1.6, sway: 0.5, bits: [rgb('d9ccff'), C.white, C.sun], draw: function (s) {
+      var t = s.t, i, f, fed = s.fed || 0;
+      if (s.tapped) { if (fed >= 7) { s.spill = t; s.fed = 0; } else s.fed = fed + 1; }
+      s.fat = (s.fat || 0) + ((s.fed || 0) - (s.fat || 0)) * Math.min(1, s.dt * 5);
+      var out = s.spill === undefined ? 99 : t - s.spill, fat = 1 + s.fat * 0.035, hop = out < 1.6 ? Math.abs(sin(out * 12)) * 0.3 : Math.exp(-s.tap * 3) * Math.abs(sin(s.tap * 9)) * 0.22;
+      move(0, -0.1 + hop + sin(t * 1.5) * 0.03, 0); ry(-0.75 + sin(t * 0.5) * 0.18); rz(out < 1.6 ? sin(out * 30) * 0.16 : 0);
+      push(); size(1.12 * fat, 0.95 * fat, 0.95 * fat); draw(shape.ball, C.pink); pop();
+      for (i = -1; i <= 1; i += 2) {
+        for (f = -1; f <= 1; f += 2) { push(); move(i * 0.55, -0.9 * fat, f * 0.42); draw(box(0.17, 0.26, 0.17, 0.12), C.rose); pop(); }
+        push(); move(0.62 * fat, 0.8 * fat, i * 0.46); rx(i * 0.35 + sin(t * 2 + i) * 0.08); rz(-0.35); draw(box(0.2, 0.2, 0.07, 0.06), C.rose); pop();
+      }
+      push(); move(1.12 * fat, -0.05, 0); ry(PI / 2); draw(box(0.34, 0.26, 0.14, 0.13), C.rose); for (i = -1; i <= 1; i += 2) { push(); move(i * 0.13, 0, 0.13); size(0.055, 0.085, 0.04); draw(shape.ball, C.wine); pop(); } pop();
+      push(); move(0.97 * fat, 0.4 * fat, 0); ry(PI / 2); rx(-0.35); if (toys) toys.face(moodOf(s), 0.15, 0.24, gaze(s), t, { mute: true }); pop();
+      push(); move(-1.12 * fat, 0.12, 0); rz(sin(t * 5) * 0.25); for (i = 0; i < 3; i++) { push(); move(-0.07 * i, 0.09 * i, sin(i * 2) * 0.06); size(0.085); draw(shape.ball, C.rose); pop(); } pop();
+      push(); move(0, 0.94 * fat, 0); draw(box(0.34, 0.03, 0.06, 0.025), C.wine, MATTE); pop();
+      var drop = s.tap < 0.55 && out > 1.6 ? s.tap / 0.55 : t % 5 < 0.8 && out > 2.4 ? t % 5 / 0.8 : -1;
+      if (drop >= 0) { push(); move(0, 0.95 * fat + (1 - drop * drop) * 1.1, 0); size(1 - 0.5 * drop); goldCoin(0.24); pop(); }
+      if (out < 1.8) for (i = 0; i < 9; i++) { var a = i * 0.7, r = out * (1 + (i % 3) * 0.4); push(); move(cos(a) * r, 0.95 + out * 3.4 - out * out * 3.4, sin(a) * r * 0.7); rx(out * 7 + i); size(Math.max(0.01, 1 - out / 1.8)); goldCoin(0.2); pop(); }
     } },
 
     // The town at the end of every page. It takes the colour of the page it is on

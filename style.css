@@ -2186,3 +2186,20 @@ html:not(.has-3d) .play-bar { display: none; }
   #functions-root div.bld-line:not(.is-total) > span:first-child { flex-basis: 100%; }
   #functions-root div.bld-line:not(.is-total) > .bld-amount { flex: 1; text-align: left; }
 }
+
+/* ── Two sides: the church, and the building with its shops, rooms and hotel ── */
+.tone-violet { --field: #a98bff; --field-2: #9273f5; --on-field: #1d0f4a; --deep: #1d0f4a; --brand: #6a45d8; --brand-line: var(--brand); --brand-soft: color-mix(in srgb, var(--brand) 16%, transparent); }
+html.dark-theme .tone-violet { --brand: #b9a2ff; }
+.nav-item[data-view="account"] { --tab: #a98bff; --on-tab: #1d0f4a; }
+.tabs[data-side="church"] .nav-item:is([data-view="account"], [data-view="rents"], [data-view="tenants"], [data-view="hotel"]),
+.tabs[data-side="building"] .nav-item:is([data-view="dashboard"], [data-view="grid"], [data-view="governance"]) { display: none !important; }
+.tabs .sides { position: absolute; right: 0; top: 7px; z-index: 2; }
+.tabs .sides[hidden] { display: none; }
+.tabs .sides .flow-tab { height: 34px; }
+@media (max-width: 760px) {
+  /* the switch sits above the tabs and scrolls away; the tabs stay */
+  .tabs:has(.sides:not([hidden])) { height: 104px; padding-top: 58px; top: -50px; }
+  .tabs .sides { left: 0; top: 4px; width: auto; }
+  .tabs .sides .flow-tab { height: 36px; font-size: 14px; }
+  .nav-item::after { font-size: 13.5px; }
+}

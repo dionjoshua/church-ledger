@@ -9,7 +9,11 @@
 
   var C = window.BuildingCalc;
   var DEFAULT_URL = 'https://church-ledger-e11f1-default-rtdb.asia-southeast1.firebasedatabase.app';
-  var TRANSFER_COLUMN = 'buildingTransfer';
+  // Money moved between an account here and the church ledger: where it shows in the church ledger
+  var LINKS = {
+    building: { column: 'buildingTransfer', label: 'From Building', map: 'buildingTransfers', pre: 'bt_' },
+    functions: { column: 'functionTransfer', label: 'From Functions', map: 'functionTransfers', pre: 'ft_' }
+  };
   var KINDS = { shop: 'Shop', room: 'Long-term room', hotel: 'Hotel room', church: 'Used by the church' };
   // Places that are not rented out. They need no name, and they never appear in rent or bookings.
   var AREAS = { hall: 'Hall', kitchen: 'Kitchen', bathroom: 'Bathroom', corridor: 'Corridor', stairs: 'Stairs', balcony: 'Balcony', store: 'Storeroom' };
@@ -18,9 +22,11 @@
 
   var bldRoot = document.getElementById('bld-root');
   var hotelRoot = document.getElementById('hotel-root');
+  var accRoot = document.getElementById('account-root');
   var legacy = document.getElementById('bld-legacy');
   var modal = document.getElementById('modal-building');
-  if (!C || !bldRoot || !hotelRoot || !modal) return;
+  if (!C || !bldRoot || !hotelRoot || !accRoot || !modal) return;
+  C.churchPaid = function (m) { return C.money(db && db.landlordLease && db.landlordLease.months && db.landlordLease.months[m]); };
 
   var store = null;
   var fbUrl = DEFAULT_URL;
@@ -76,13 +82,18 @@
       var r = ((db.months && db.months[month] && db.months[month].tenants) || {})[id] || {}, due = C.money(Math.max(0, C.money(db.settings.tenantRates[id]) - C.money(r.waived)));
       return person(id, churchName(id), due, r.paid ? C.money(r.amount) : 0, !C.money(db.settings.tenantRates[id]));
     });
-    var s = S();
+    var s = S(), old = month <= C.churchUntil(s);
+    var waiting = old ? C.list(s.tenancies).filter(function (t) { return t.church && t.unitId === unitId && t.from > month; }).map(function (t) {
+      var p = person(t.id, t.tenant, 0, 0, false);              // here already, but this month's rent is in the church ledger
+      p.church = true; p.word = 'In church ledger'; p.total = C.rentOwed(s, t, C.monthOf(C.today())); p.to = t.to;
+      return p;
+    }) : [];
     return C.tenantsIn(s, unitId, month).map(function (t) {
       var p = person(t.id, t.tenant, C.rentDue(s, t, month), C.rentPaid(s, t.id, month), !C.rateAt(t.rates, month));
       if (month < s.settings.startMonth) { p.state = 'ok'; p.word = 'In church ledger'; }
       p.total = C.rentOwed(s, t, C.monthOf(C.today())); p.to = t.to;
       return p;
-    });
+    }).concat(waiting);
   }
   function person(id, name, due, paid, free) {            // free: stays without paying rent
     var left = C.money(Math.max(0, due - paid)), st = left === 0 ? 'ok' : paid > 0 ? 'part' : 'owe';
@@ -204,9 +215,10 @@
   function done() { if (reopen) reopen(); else closeModal(); }
 
   // ── First-time setup ───────────────────────────────────────────────────────
-  // Months in which the church ledger already has room rent or landlord rent
-  // stay there; the building account can only start after the last of them.
-  function earliestStart() {
+  // Months in which the church ledger already has room rent or landlord rent stay
+  // there. The building account may start sooner, for shops and other new tenants,
+  // and the rooms the church ledger knows follow in this month.
+  function churchFree() {
     var last = '';
     Object.keys(db.months || {}).forEach(function (m) { if (churchHasRent(m) && m > last) last = m; });
     Object.keys((db.landlordLease && db.landlordLease.months) || {}).forEach(function (m) { if (parseFloat(db.landlordLease.months[m]) > 0 && m > last) last = m; });
@@ -219,11 +231,11 @@
   function setupCard() {
     return '<div class="tile bld-setup"><div class="tile-title">Run the whole building here</div>' +
       '<p class="tile-sub">Shops, long-term rooms and the hotel get their own account, separate from the church offerings. Your church ledger keeps everything recorded so far.</p>' +
-      '<ul class="bld-steps"><li>Choose the month the building account starts</li><li>Bring your current rooms and tenants over</li><li>Add the shops and hotel rooms</li></ul>' +
+      '<ul class="bld-steps"><li>Choose the month the building account starts</li><li>Bring your current rooms and tenants over</li><li>Add the shops, with their rent and advance, and the hotel rooms</li></ul>' +
       btn('setup', 'Set up the building', '', 'btn-primary') + '</div>';
   }
   function openSetup() {
-    var first = earliestStart(), now = C.monthOf(C.today());
+    var first = churchFree(), now = C.monthOf(C.today()), choices = monthChoices(C.addMonths(now, -2), 8);
     var rates = (db.settings && db.settings.tenantRates) || {}, names = (db.settings && db.settings.tenantNames) || {};
     var places = { '': 'Don’t bring over' };
     rooms().forEach(function (u) { places[u.id] = u.name; });
@@ -232,15 +244,16 @@
         '<input type="number" inputmode="decimal" min="0" step="0.01" name="rate_' + i + '" value="' + esc(rates[id] || 0) + '" aria-label="Rent"><select name="room_' + i + '" aria-label="Room">' + options(places, placeOf(id)) + '</select></div>';
     }).join('');
     openModal('Set up the building', form(
-      field('Building account starts in', '<select name="start">' + options(monthChoices(first, 6), now > first ? now : first) + '</select>') +
-      '<p class="bld-hint">From this month, room rent and landlord rent are recorded here instead of in the church ledger. Earlier months stay in the church ledger.</p>' +
-      '<div class="bld-two">' + field('Rent you pay for the whole building, per month', moneyInput('landlord', '', 'required')) + field('Cash already in the building account', moneyInput('opening', '')) + '</div>' +
+      field('Building account starts in', '<select name="start">' + options(choices, now) + '</select>') +
+      '<p class="bld-hint">Choose the first month a shop or room pays into this account.' + (first > now ? ' The rooms below stay in the church ledger until the end of ' + monthName(C.addMonths(first, -1)) + ' and move here in ' + monthName(first) + '.' : '') + '</p>' +
+      '<div class="bld-two">' + field('Rent for the whole building, per month', moneyInput('landlord', '', 'required')) + field('Cash already in the building account', moneyInput('opening', '')) + '</div><p class="bld-hint">Enter the full rent, with the church’s floor. What the church paid the landlord itself is taken off for you. Leave tenants’ advances out of the cash: add them with each tenant.</p>' +
       (list ? '<div class="form-group"><label>Your tenants: name, monthly rent and room</label>' + list + '</div>' : ''), 'Start the building account'),
       function (d) {
         if (ready()) fail('The building is already set up on another device. Close this box.');
         if (!store.status.loaded || store.status.error) fail('Connect to the internet to set up the building.');
+        var moves = d.start > first ? d.start : first;            // when the church ledger's rooms come over
         var changes = [
-          ['settings/startMonth', d.start], ['settings/openingBalance', C.money(d.opening)]
+          ['settings/startMonth', d.start], ['settings/churchUntil', C.addMonths(moves, -1)], ['settings/openingBalance', C.money(d.opening)]
         ];
         var lr = {}; lr[d.start] = needMoney(d.landlord, 'the rent you pay for the building');
         changes.push(['settings/landlordRates', lr]);
@@ -249,8 +262,8 @@
           if (!u) return;
           if (!d['tenant_' + i]) fail('Enter a name for everybody you bring over.');
           if (u.kind === 'hotel' || u.kind === 'church') fail(u.name + ' is set as “' + KINDS[u.kind] + '”. Choose another room for ' + d['tenant_' + i] + '.');
-          var r = {}; r[d.start] = needRent(d['rate_' + i], 'the rent for ' + d['tenant_' + i]);
-          changes.push(['tenancies/' + newId('t') + i, { unitId: uid, tenant: d['tenant_' + i], from: d.start, rates: r }]);
+          var r = {}; r[moves] = needRent(d['rate_' + i], 'the rent for ' + d['tenant_' + i]);
+          changes.push(['tenancies/' + newId('t') + i, { unitId: uid, tenant: d['tenant_' + i], from: moves, rates: r, church: true }]);
         });
         month = d.start > now ? d.start : now;
         return store.pull().then(function () {
@@ -276,11 +289,11 @@
     }
     addBtn.style.display = '';
     legacy.style.display = tab === 'before' ? '' : 'none';
-    var tabs = [['units', 'Shops & rooms'], ['account', 'Account'], ['before', 'Before ' + monthName(S().settings.startMonth, true)]];
+    var tabs = [['units', 'Shops & rooms'], ['before', 'Church ledger rooms']];
     paint(bldRoot, saveLine() + '<div class="bld-bar"><div class="flow-switch-container bld-tabs">' + tabs.map(function (t) {
       return '<button type="button" class="flow-tab' + (tab === t[0] ? ' active' : '') + '" data-act="tab" data-tab="' + t[0] + '">' + esc(t[1]) + '</button>';
     }).join('') + '</div>' + (tab === 'before' ? '' : stepper('month', monthName(month))) + '</div>' +
-      (tab === 'units' ? unitsHtml() : tab === 'account' ? accountHtml() : '<p class="bld-hint bld-before">These rooms belong to the church ledger, up to ' + esc(monthName(C.addMonths(S().settings.startMonth, -1))) + '. Changing a rent here also changes past months already marked paid.</p>'));
+      (tab === 'units' ? unitsHtml() : '<p class="bld-hint bld-before">The rent of these rooms belongs to the church ledger, up to ' + esc(monthName(C.churchUntil(S()))) + '. Changing a rent here also changes past months already marked paid.</p>'));
   }
 
   // ── The building you can walk through ──────────────────────────────────────
@@ -387,14 +400,14 @@
     var id = 'data-id="' + esc(u.id) + '"', ps = peopleIn(u.id), sum = function (k) { return C.money(ps.reduce(function (a, p) { return a + p[k]; }, 0)); };
     var add = btn('add-tenant', 'Add person', id, ps.length ? '' : 'btn-primary'), edit = btn('edit-unit', 'Edit room', id);
     if (!ps.length) return { state: 'empty', word: 'Empty', who: ready() ? 'Nobody here in ' + monthName(month, true) : 'Nobody here', money: u.rate ? 'Asking ' + cash(u.rate) + ' a month' : '', acts: add + edit, people: [] };
-    var left = sum('left'), paid = sum('paid'), total = sum('total'), state = left === 0 ? 'ok' : paid > 0 ? 'part' : 'owe', one = ps.length === 1, free = ps.every(function (p) { return p.free; });
-    return { state: state, word: one ? ps[0].word : free ? 'No rent' : left === 0 ? 'All paid' : paid > 0 ? 'Part paid' : 'Not paid', who: one ? ps[0].name : ps.length + ' people', people: ps,
-      money: free ? 'No rent to pay' : left > 0 ? cash(left) + ' left for ' + monthName(month, true) : cash(sum('due')) + ' for ' + monthName(month, true), owes: left > 0,
-      note: (one || free ? '' : 'Together ' + cash(sum('due')) + ' a month. ') + (total > left ? 'Owes ' + cash(total) + ' in total up to now. ' : '') + (ready() ? '' : 'Rent is in the church ledger.'), acts: add + edit };
+    var left = sum('left'), paid = sum('paid'), total = sum('total'), state = left === 0 ? 'ok' : paid > 0 ? 'part' : 'owe', one = ps.length === 1, free = ps.every(function (p) { return p.free; }), church = ready() && ps.every(function (p) { return p.church; });
+    return { state: state, word: one || church ? ps[0].word : free ? 'No rent' : left === 0 ? 'All paid' : paid > 0 ? 'Part paid' : 'Not paid', who: one ? ps[0].name : ps.length + ' people', people: ps,
+      money: church ? 'Rent is in the church ledger' : free ? 'No rent to pay' : left > 0 ? cash(left) + ' left for ' + monthName(month, true) : cash(sum('due')) + ' for ' + monthName(month, true), owes: left > 0,
+      note: (one || free || church ? '' : 'Together ' + cash(sum('due')) + ' a month. ') + (total > left ? 'Owes ' + cash(total) + ' in total up to now. ' : '') + (ready() ? '' : 'Rent is in the church ledger.'), acts: add + edit };
   }
   function peopleHtml(ps) {
     return ps && ps.length ? '<div class="bx-chips">' + ps.map(function (p) {
-      return '<button type="button" class="bx-chip bx-who-chip" data-act="person" data-id="' + esc(p.id) + '"><i class="bx-face" style="background:#' + p.colour + '">' + esc(p.name.charAt(0).toUpperCase()) + '</i><b>' + esc(p.name) + '<small>' + (p.free ? 'Stays for free' : cash(p.due) + ' a month') + '</small></b><span><i class="bx-dot is-' + p.state + '"></i>' + esc(p.word) + '</span></button>';
+      return '<button type="button" class="bx-chip bx-who-chip" data-act="person" data-id="' + esc(p.id) + '"><i class="bx-face" style="background:#' + p.colour + '">' + esc(p.name.charAt(0).toUpperCase()) + '</i><b>' + esc(p.name) + '<small>' + (p.church ? 'Moves here from ' + esc(monthName(C.addMonths(C.churchUntil(S()), 1), true)) : p.free ? 'Stays for free' : cash(p.due) + ' a month') + '</small></b><span><i class="bx-dot is-' + p.state + '"></i>' + esc(p.word) + '</span></button>';
     }).join('') + '</div>' : '';
   }
   function renderExplorer() {
@@ -546,8 +559,8 @@
     var ps = peopleIn(u.id);
     if (!ps.length) return '<tr data-key="' + esc(u.id) + '">' + name + '<td>Empty</td><td>' + (u.rate ? 'Asking ' + cash(u.rate) : '–') + '</td><td>–</td><td>' + badge('Empty', '') + '</td><td class="bld-acts">' + btn('add-tenant', 'Add person', id, 'btn-primary') + btn('edit-unit', 'Edit', id) + '</td></tr>';
     return ps.map(function (p, i) {
-      var state = badge(p.word, p.free || month < s.settings.startMonth ? '' : { ok: 'badge-settled', part: 'badge-partial', owe: 'badge-unpaid' }[p.state]);
-      return '<tr data-key="' + esc(u.id + (i ? p.id : '')) + '">' + (i ? '<td><div class="bld-kind">Also in ' + esc(u.name) + '</div></td>' : name.replace('</td>', '<button type="button" class="link-btn" data-act="add-tenant" ' + id + '>Add another person</button></td>')) + '<td>' + esc(p.name) + (p.to ? '<div class="bld-kind">Leaves after ' + esc(monthName(p.to, true)) + '</div>' : '') + '</td><td>' + (p.free ? '–' : cash(p.due)) + '</td><td>' + (p.free ? '–' : cash(p.paid)) + '</td><td>' + state + '</td><td class="bld-acts">' +
+      var state = badge(p.word, p.free || p.church || month < s.settings.startMonth ? '' : { ok: 'badge-settled', part: 'badge-partial', owe: 'badge-unpaid' }[p.state]);
+      return '<tr data-key="' + esc(u.id + (i ? p.id : '')) + '">' + (i ? '<td><div class="bld-kind">Also in ' + esc(u.name) + '</div></td>' : name.replace('</td>', '<button type="button" class="link-btn" data-act="add-tenant" ' + id + '>Add another person</button></td>')) + '<td>' + esc(p.name) + (p.to ? '<div class="bld-kind">Leaves after ' + esc(monthName(p.to, true)) + '</div>' : '') + '</td><td>' + (p.free || p.church ? '–' : cash(p.due)) + '</td><td>' + (p.free || p.church ? '–' : cash(p.paid)) + '</td><td>' + state + '</td><td class="bld-acts">' +
         (p.left > 0 ? btn('pay-rent', 'Record rent', 'data-id="' + esc(p.id) + '" data-month="' + month + '"', 'btn-primary') : '') + btn('tenancy', 'Open', 'data-id="' + esc(p.id) + '"') + '</td></tr>';
     }).join('');
   }
@@ -751,32 +764,54 @@
   // ── The building account ───────────────────────────────────────────────────
   function accountHtml() {
     var s = S(), st = C.statement(s, month), bal = C.balance(s), dep = C.depositsHeld(s), now = C.monthOf(C.today());
-    var l = C.landlordMonth(s, month), lOwed = C.landlordOwed(s, now);
+    var l = C.landlordMonth(s, month), lOwed = C.landlordOwed(s, now), b = C.bills(s, now);
     var line = function (label, v) { return '<div class="bld-line"><span>' + esc(label) + '</span><span class="bld-amount ' + (v < 0 ? 'is-neg' : v > 0 ? 'is-pos' : '') + '">' + cash(v) + '</span></div>'; };
     var list = C.movements(s).filter(function (x) { return C.monthOf(x.date) === month; });
     return '<div class="tile bld-account"><div><span class="bld-fig-label">Building account</span><div class="bld-balance' + (bal < 0 ? ' is-neg' : '') + '">' + cash(bal) + '</div><p class="tile-sub">' + (dep > 0 ? 'Plus ' + cash(dep) + ' in tenants’ deposits, which you may have to give back.' : 'Separate from the church offerings.') + '</p></div>' +
       '<div class="bld-acts">' + btn('add-cost', 'Add cost', '', 'btn-primary') + btn('add-income', 'Add income') + btn('transfer', 'Move money') + btn('settings', 'Settings') + '</div></div>' +
+      '<div class="tile bld-figs">' + fig('Rent owed up to now', cash(b.rent), '', b.rent > 0 ? 'is-neg' : '') + fig('Landlord rent left', cash(lOwed), '', lOwed > 0 ? 'is-neg' : '') + fig('Advances held', cash(dep), 'To give back one day') + fig('Hotel rooms taken tonight', tonight(s)) + '</div>' + billsHtml(b, now) +
       '<div class="bld-cols"><div class="tile gov-card"><div class="gov-head"><div class="card-meta">' + esc(monthName(month)) + '</div></div><div class="bld-lines bld-pad">' +
       line('Shop and room rent', st.rent) + line('Hotel', st.hotel) + line('Other income', st.other) + line('Landlord rent', st.landlord) + line('Other costs', st.cost) + line('Moved to or from the church', st.transfer) +
       '<div class="bld-line is-total"><span>Change this month</span><span class="bld-amount ' + (st.net < 0 ? 'is-neg' : '') + '">' + cash(st.net) + '</span></div></div></div>' +
       '<div class="tile gov-card"><div class="gov-head"><div><div class="card-meta">Landlord rent</div><span class="sub-label">For the whole building</span></div>' + (month < s.settings.startMonth ? badge('In church ledger', '') : l.left === 0 ? badge('Paid', 'badge-settled') : l.paid > 0 ? badge('Part paid', 'badge-partial') : badge('Not paid', 'badge-unpaid')) + '</div><div class="bld-lines bld-pad">' +
-      '<div class="bld-line"><span>Due for ' + esc(monthName(month, true)) + '</span><span class="bld-amount">' + cash(l.due) + '</span></div><div class="bld-line"><span>Paid</span><span class="bld-amount">' + cash(l.paid) + '</span></div><div class="bld-line"><span>Left to pay</span><span class="bld-amount ' + (l.left > 0 ? 'is-neg' : '') + '">' + cash(l.left) + '</span></div>' +
+      '<div class="bld-line"><span>Due for ' + esc(monthName(month, true)) + '</span><span class="bld-amount">' + cash(l.due) + '</span></div>' + (l.church ? '<div class="bld-line"><span>Paid by the church<small>From the church ledger</small></span><span class="bld-amount">' + cash(l.church) + '</span></div>' : '') + '<div class="bld-line"><span>Paid from this account</span><span class="bld-amount">' + cash(C.money(l.paid - l.church)) + '</span></div><div class="bld-line"><span>Left to pay</span><span class="bld-amount ' + (l.left > 0 ? 'is-neg' : '') + '">' + cash(l.left) + '</span></div>' +
       (lOwed > l.left ? '<p class="bld-hint">Total owed to the landlord up to now: ' + cash(lOwed) + '</p>' : '') + '<div class="bld-acts bld-acts-row">' + (l.left > 0 ? btn('pay-landlord', 'Record payment', '', 'btn-primary') : '') + btn('landlord-rate', 'Change amount') + '</div></div></div></div>' +
       '<div class="tile gov-card"><div class="gov-head"><div class="card-meta">Money in and out</div></div><div class="bld-lines bld-pad">' + (list.length ? list.map(movementRow).join('') : '<p class="bld-hint">Nothing recorded in ' + esc(monthName(month)) + ' yet.</p>') + '</div></div>';
+  }
+  // The building side's first page: what it has, whether it can pay its bills, and the month
+  function renderAccount() {
+    if (!ready()) {
+      paint(accRoot, !store || (!store.status.loaded && !store.status.error) ? '<div class="tile bld-setup"><p class="tile-sub">Loading the building records…</p></div>'
+        : !store.status.loaded ? '<div class="tile bld-setup"><div class="tile-title">Can’t reach the building records</div><p class="tile-sub">Check the internet connection.</p>' + btn('retry', 'Try again', '', 'btn-primary') + '</div>' : saveLine() + setupCard());
+      return;
+    }
+    paint(accRoot, saveLine() + '<div class="bld-bar">' + stepper('month', monthName(month)) + '</div>' + accountHtml());
+  }
+  function billsHtml(b, now) {
+    var short = C.money(Math.max(0, -b.after));
+    var row = function (label, v, cls) { return '<div class="bld-line ' + (cls || '') + '"><span>' + esc(label) + '</span><span class="bld-amount ' + (v < 0 ? 'is-neg' : '') + '">' + cash(v) + '</span></div>'; };
+    return '<div class="tile gov-card"><div class="gov-head"><div><div class="card-meta">Can the building pay?</div><span class="sub-label">Up to the end of ' + esc(monthName(now)) + '</span></div>' + badge(short ? 'Short' : 'Yes', short ? 'badge-unpaid' : 'badge-settled') + '</div><div class="bld-lines bld-pad">' +
+      row('In the account now', b.have) + row('Landlord rent still to pay', -b.owed) + row(short ? 'Short by' : 'Left over', short || b.after, 'is-total') +
+      '<p class="bld-hint">' + (b.rent > 0 ? cash(b.rent) + ' of rent from tenants is still to come in. ' : '') + 'Add the electricity bill as a cost so it is counted.</p>' +
+      (short ? '<div class="bld-acts bld-acts-row">' + btn('church-share', 'Church pays the rest', 'data-amount="' + short + '"', 'btn-primary') + '</div>' : '') + '</div></div>';
+  }
+  function tonight(s) {
+    var day = C.today(), all = units('hotel').length;
+    return all ? C.list(s.bookings).filter(function (b) { return b.status !== 'cancelled' && b.in <= day && C.freeFrom(b) > day; }).length + ' of ' + all : 'No rooms yet';
   }
   function describe(x) {
     var s = S(), t, b, e;
     if (x.coll === 'rents') { t = s.tenancies[x.ref]; return [t ? t.tenant + ', ' + unitName(t.unitId) : 'Rent', 'Rent for ' + monthName(x.month, true)]; }
     if (x.coll === 'deposits') { t = s.tenancies[x.ref]; return [t ? t.tenant : 'Tenant', 'Deposit kept']; }
     if (x.coll === 'bookingPays') { b = s.bookings[x.ref]; return [b ? b.guest + ', ' + unitName(b.unitId) : 'Guest', x.amount < 0 ? 'Hotel refund' : 'Hotel']; }
-    if (x.coll === 'transfers') return [x.amount < 0 ? 'Moved to the church' : 'Moved from the church', 'Transfer'];
+    if (x.coll === 'transfers') return [x.amount < 0 ? 'Moved to the church' : (s.transfers[x.id] || {}).share ? 'Church’s share of the rent' : 'Moved from the church', 'Transfer'];
     e = s.entries[x.id] || {};
     if (e.category === 'landlord') return ['Landlord rent for ' + monthName(e.month, true), 'Cost'];
     return [e.description || COSTS[e.category] || 'Other', e.kind === 'cost' ? COSTS[e.category] || 'Cost' : 'Other income'];
   }
   function movementRow(x) {
     var d = describe(x), warn = '';
-    if (x.coll === 'transfers' && !churchHasTransfer(x.id)) warn = btn('fix-transfer', 'Missing in church ledger: add it', 'data-id="' + esc(x.id) + '"');
+    if (x.coll === 'transfers' && !churchHas('building', x.id, S().transfers[x.id])) warn = btn('fix-transfer', 'Missing in church ledger: add it', 'data-id="' + esc(x.id) + '"');
     return '<div class="bld-line"><span>' + esc(d[0]) + '<small>' + esc(shortDay(x.date)) + ', ' + esc(d[1]) + '</small></span>' + warn + '<span class="bld-amount ' + (x.amount < 0 ? 'is-neg' : 'is-pos') + '">' + cash(x.amount) + '</span><button type="button" class="btn-delete-payment" data-act="remove-line" data-path="' + esc(x.coll + '/' + x.id) + '">Remove</button></div>';
   }
   function defaultDate() {
@@ -813,66 +848,82 @@
       });
   }
   function openSettings() {
-    var s = S().settings, first = earliestStart(), choices = monthChoices(first < s.startMonth ? first : s.startMonth, 12);
+    var s = S().settings, choices = monthChoices(C.addMonths(s.startMonth, -3), 12);
     openModal('Building settings', form(
       field('Building account starts in', '<select name="start">' + options(choices, s.startMonth) + '</select>') + '<p class="bld-hint">Only change this if you picked the wrong month.</p>' +
       field('Cash in the building account at the start', moneyInput('opening', s.openingBalance || '')), 'Save'),
       function (d) {
-        if (d.start !== s.startMonth && d.start < first) fail('The church ledger already has rent for ' + monthName(C.addMonths(first, -1)) + ', so the earliest start is ' + monthName(first) + '.');
         var used = C.list(S().rents).concat(C.list(S().entries).filter(function (e) { return e.month; })).filter(function (r) { return r.month < d.start; })[0];
         if (used) fail('Rent is already recorded here for ' + monthName(used.month) + '. Remove it first.');
-        return save([['settings/startMonth', d.start], ['settings/openingBalance', C.money(d.opening)]]).then(closeModal);
+        var changes = [['settings/startMonth', d.start], ['settings/openingBalance', C.money(d.opening)]];
+        if (d.start !== s.startMonth) { var first = churchFree(); changes.push(['settings/churchUntil', C.addMonths(d.start > first ? d.start : first, -1)]); }
+        return save(changes).then(closeModal);
       });
   }
 
-  // ── Moving money between the building and the church ────────────────────────
-  // To the church: an amount in the "From building" column of that Sunday.
+  // ── Moving money between the church and the building or a function ──────────
+  // To the church: an amount in the "From Building" or "From Functions" column of that Sunday.
   // From the church: an expense on that Sunday.
   function weekFor(date) {
     return Object.keys(db.weeks || {}).sort().filter(function (k) { return k >= date; })[0] || '';
   }
-  function churchHasTransfer(id, t) {
-    t = t || S().transfers[id];
-    var w = t && db.weeks && db.weeks[t.week];
+  // t: {dir, amount, week}; what: the words on the church's expense line
+  function churchHas(link, id, t) {
+    var w = t && db.weeks && db.weeks[t.week], l = LINKS[link];
     if (!w) return false;
-    if (t.dir === 'fromChurch') return (w.outgoings || []).some(function (o) { return o.id === 'bt_' + id; });
-    return !!(w.buildingTransfers && w.buildingTransfers[id]);
+    if (t.dir === 'fromChurch') return (w.outgoings || []).some(function (o) { return o.id === l.pre + id; });
+    return !!(w[l.map] && w[l.map][id]);
   }
-  function putInChurch(id, t) {
-    var w = db.weeks[t.week];
+  function putInChurch(link, id, t, what) {
+    var w = db.weeks[t.week], l = LINKS[link];
     if (t.dir === 'fromChurch') {
-      w.outgoings = (w.outgoings || []).filter(function (o) { return o.id !== 'bt_' + id; });
-      w.outgoings.push({ id: 'bt_' + id, description: 'Moved to the building account', amount: t.amount, receipt: '' });
+      w.outgoings = (w.outgoings || []).filter(function (o) { return o.id !== l.pre + id; });
+      w.outgoings.push({ id: l.pre + id, description: what, amount: t.amount, receipt: '' });
     } else {
-      if (!db.settings.columns.some(function (c) { return c.id === TRANSFER_COLUMN; })) db.settings.columns.push({ id: TRANSFER_COLUMN, label: 'From Building', type: 'inflow', editable: false });
-      w.buildingTransfers = Object.assign({}, w.buildingTransfers); w.buildingTransfers[id] = t.amount;
-      sumTransferCell(w);
+      if (!db.settings.columns.some(function (c) { return c.id === l.column; })) db.settings.columns.push({ id: l.column, label: l.label, type: 'inflow', editable: false });
+      w[l.map] = Object.assign({}, w[l.map]); w[l.map][id] = t.amount;
+      sumTransferCell(w, l);
     }
     recalculateLedger();
   }
-  function takeFromChurch(id, t) {
-    var w = db.weeks && db.weeks[t.week];
-    if (!w || !churchHasTransfer(id, t)) return;
-    if (t.dir === 'fromChurch') w.outgoings = w.outgoings.filter(function (o) { return o.id !== 'bt_' + id; });
-    else { delete w.buildingTransfers[id]; sumTransferCell(w); }
+  function takeFromChurch(link, id, t) {
+    var w = db.weeks && db.weeks[t.week], l = LINKS[link];
+    if (!w || !churchHas(link, id, t)) return;
+    if (t.dir === 'fromChurch') w.outgoings = w.outgoings.filter(function (o) { return o.id !== l.pre + id; });
+    else {
+      delete w[l.map][id]; sumTransferCell(w, l);
+      // the column goes away with its last line
+      if (!Object.keys(db.weeks).some(function (k) { return Object.keys(db.weeks[k][l.map] || {}).length; })) {
+        db.settings.columns = db.settings.columns.filter(function (c) { return c.id !== l.column; });
+        Object.keys(db.weeks).forEach(function (k) { if (db.weeks[k].customCells) delete db.weeks[k].customCells[l.column]; });
+      }
+    }
     recalculateLedger();
   }
-  function sumTransferCell(w) {
+  function sumTransferCell(w, l) {
     w.customCells = w.customCells || {};
-    w.customCells[TRANSFER_COLUMN] = C.money(Object.keys(w.buildingTransfers || {}).reduce(function (a, k) { return a + C.money(w.buildingTransfers[k]); }, 0));
+    w.customCells[l.column] = C.money(Object.keys(w[l.map] || {}).reduce(function (a, k) { return a + C.money(w[l.map][k]); }, 0));
   }
+  // The Sunday a date belongs to in the church ledger
+  function needWeek(date) { return weekFor(date) || fail('The church ledger has no Sunday on or after ' + shortDay(date) + '. Add that Sunday in the Ledger first.'); }
+  function shareText(t) { return t.share ? 'Church’s share of the building rent' : 'Moved to the building account'; }
+  var CHURCH_HINT = '<p class="bld-hint">This also adds a matching line to that Sunday in the church ledger.</p>';
   function openTransfer() {
     openModal('Move money', form(
       field('Direction', '<select name="dir">' + options({ toChurch: 'From the building to the church', fromChurch: 'From the church to the building' }, 'toChurch') + '</select>') +
-      '<div class="bld-two">' + field('Amount', moneyInput('amount', '', 'required')) + field('Date', dateInput('date', C.today())) + '</div>' +
-      '<p class="bld-hint">This also adds a matching line to that Sunday in the church ledger.</p>', 'Move money'),
-      function (d) {
-        var t = { dir: d.dir, amount: needMoney(d.amount, 'an amount'), date: needDate(d.date) };
-        t.week = weekFor(t.date);
-        if (!t.week) fail('The church ledger has no Sunday on or after ' + shortDay(t.date) + '. Add that Sunday in the Ledger first.');
-        var id = newId('x');
-        return save([['transfers/' + id, t]]).then(function () { putInChurch(id, t); render(); closeModal(); });
-      });
+      '<div class="bld-two">' + field('Amount', moneyInput('amount', '', 'required')) + field('Date', dateInput('date', C.today())) + '</div>' + CHURCH_HINT, 'Move money'),
+      function (d) { return moveMoney({ dir: d.dir, amount: needMoney(d.amount, 'an amount'), date: needDate(d.date) }); });
+  }
+  // When the shops, rooms and hotel cannot cover the bills, the church pays the difference
+  function openShare(amount) {
+    openModal('Church pays its share', form(
+      '<div class="bld-two">' + field('Amount', moneyInput('amount', amount, 'required')) + field('Date', dateInput('date', C.today())) + '</div><p class="bld-hint">Saved as rent from the church, and as an expense on that Sunday in the church ledger. Don’t enter it under Governance too.</p>', 'Record payment'),
+      function (d) { return moveMoney({ dir: 'fromChurch', share: true, amount: needMoney(d.amount, 'an amount'), date: needDate(d.date) }); });
+  }
+  function moveMoney(t) {
+    t.week = needWeek(t.date);
+    var id = newId('x');
+    return save([['transfers/' + id, t]]).then(function () { putInChurch('building', id, t, shareText(t)); render(); closeModal(); });
   }
 
   // ── Hotel page ─────────────────────────────────────────────────────────────
@@ -1108,18 +1159,19 @@
       if (p[0] === 'deposits' && rec.kind === 'in' && C.depositHeld(S(), rec.tenancyId) < C.money(rec.amount)) return alert('Part of this deposit was already given back or kept. Remove that line first.');
       if (p[0] === 'bookingPays' && rec.amount > 0 && C.bookingPaid(S(), rec.bookingId) < C.money(rec.amount)) return alert('Part of this payment was already refunded. Remove the refund first.');
       if (!confirm('Remove this ' + cash(Math.abs(rec.amount)) + ' line? This can’t be undone.' + (p[0] === 'transfers' ? ' It will also be removed from the church ledger.' : ''))) return;
-      save([[path, null]]).then(function () { if (p[0] === 'transfers') { takeFromChurch(p[1], rec); render(); } if (modal.classList.contains('active')) done(); });
+      save([[path, null]]).then(function () { if (p[0] === 'transfers') { takeFromChurch('building', p[1], rec); render(); } if (modal.classList.contains('active')) done(); });
     },
     'add-cost': function () { openEntry('cost'); },
     'add-income': function () { openEntry('income'); },
     'pay-landlord': openPayLandlord,
     'landlord-rate': openLandlordRate,
     'transfer': openTransfer,
+    'church-share': function (e) { openShare(e.dataset.amount); },
     'fix-transfer': function (e) {
       var t = S().transfers[e.dataset.id], w = db.weeks[t.week] ? t.week : weekFor(t.date);
       if (!w) return alert('Add a Sunday on or after ' + shortDay(t.date) + ' in the Ledger first.');
       t = Object.assign({}, t, { week: w });
-      save([['transfers/' + e.dataset.id, t]]).then(function () { putInChurch(e.dataset.id, t); render(); });
+      save([['transfers/' + e.dataset.id, t]]).then(function () { putInChurch('building', e.dataset.id, t, shareText(t)); render(); });
     },
     'settings': openSettings,
     'new-booking': function (e) { openBookingForm(null, { unit: e.dataset.unit, date: e.dataset.date }); },
@@ -1153,7 +1205,7 @@
     var el = e.target.closest ? e.target.closest('[data-act]') : null;
     if (el && ACTIONS[el.dataset.act]) ACTIONS[el.dataset.act](el, e);
   }
-  [bldRoot, hotelRoot, modal, explorer].forEach(function (n) { n.addEventListener('click', onClick); });
+  [bldRoot, hotelRoot, accRoot, modal, explorer].forEach(function (n) { n.addEventListener('click', onClick); });
   document.getElementById('modal-building-close-x').addEventListener('click', closeModal);
   document.getElementById('bld-add-unit').addEventListener('click', function () { openUnit(null); });
   document.getElementById('hotel-add-booking').addEventListener('click', function () { openBookingForm(null); });
@@ -1164,13 +1216,14 @@
   function render() {
     if (currentView === 'tenants') renderBuilding();
     else if (currentView === 'hotel') renderHotel();
+    else if (currentView === 'account') renderAccount();
   }
 
   // ── Cloud updates ──────────────────────────────────────────────────────────
   function onStoreChange() {
     render();
     window.dispatchEvent(new Event('cl:building-change'));
-    var start = S().settings.startMonth || '';
+    var start = C.churchUntil(S());
     if (start !== lastStart) {                     // the ledger hides rent it no longer records
       lastStart = start;
       if (currentView === 'grid') renderGrid();
@@ -1199,7 +1252,7 @@
   // ── Shared with the Functions page (functions.js) ──────────────────────────
   var kit = {
     esc: esc, cash: cash, btn: btn, field: field, options: options, moneyInput: moneyInput, dateInput: dateInput, form: form, shortDay: shortDay, newId: newId,
-    openModal: function (title, html, onSubmit) { reopen = null; openModal(title, html, onSubmit); }, closeModal: closeModal, fail: fail, needMoney: needMoney, needDate: needDate,
+    openModal: function (title, html, onSubmit) { reopen = null; openModal(title, html, onSubmit); }, closeModal: closeModal, fail: fail, needMoney: needMoney, needDate: needDate, needWeek: needWeek, churchHas: churchHas, putInChurch: putInChurch, takeFromChurch: takeFromChurch, churchHint: CHURCH_HINT,
     paint: paint, save: save, saveLine: function () { return store ? saveLine() : ''; }, actions: ACTIONS, listen: function (n) { n.addEventListener('click', onClick); },
     state: S, loaded: function () { return !!(store && store.status.loaded); }, failed: function () { return !!(store && store.status.error); }
   };
@@ -1207,7 +1260,7 @@
     var s = S(), names = Object.keys(s.functions);
     if (!names.length) return [];
     return [{ name: 'Functions', rows: [].concat.apply([], C.list(s.functions).map(function (f) {
-      return C.functionLines(s, f.id).reverse().map(function (x) { return { 'Function': f.name, 'Date': x.date, 'Details': x.kind === 'move' ? (x.amount < 0 ? 'Moved to ' : 'Moved from ') + ((s.functions[x.other] || {}).name || 'another function') : x.note, 'Money in (Rs)': x.amount > 0 ? x.amount : 0, 'Money out (Rs)': x.amount < 0 ? -x.amount : 0 }; });
+      return C.functionLines(s, f.id).reverse().map(function (x) { return { 'Function': f.name, 'Date': x.date, 'Details': x.kind === 'in' || x.kind === 'out' ? x.note : (x.amount < 0 ? 'Moved to ' : 'Moved from ') + (x.kind === 'move' ? (s.functions[x.other] || {}).name || 'another function' : 'the church'), 'Money in (Rs)': x.amount > 0 ? x.amount : 0, 'Money out (Rs)': x.amount < 0 ? -x.amount : 0 }; });
     })) }];
   }
 
@@ -1218,7 +1271,7 @@
     render: render,
     // Has this month's rent moved to the building account? Months where the church
     // ledger already holds rent always stay there.
-    tookOver: function (m) { return ready() && m >= S().settings.startMonth; },
+    tookOver: function (m) { return ready() && m > C.churchUntil(S()); },
     records: function () { return ready() ? S() : null; },          // for the Rents page, to read only
     open: function (act, data) { reopen = null; ACTIONS[act]({ dataset: data }); },
     showRooms: function () { if (ready() && Object.keys((db.settings && db.settings.tenantRates) || {}).length) { tab = 'before'; render(); } legacy.scrollIntoView({ block: 'center' }); },
