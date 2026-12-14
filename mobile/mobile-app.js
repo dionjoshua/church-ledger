@@ -1280,21 +1280,31 @@ async function saveTenantAmount(mKey, tid) {
 }
 
 // ─── GOVERNANCE ──────────────────────────────────────────────────
+// What the landlord is owed for one month: the rent in force that month (the starting
+// rent, or the latest change on or before it) plus any one-time extra.
+function leaseDue(lease, mKey) {
+  const changes = lease.changes || {}, extra = (lease.extras || {})[mKey];
+  const from = Object.keys(changes).filter(k => k <= mKey).sort().pop();
+  const rent = parseFloat(from ? changes[from] : lease.baseRent) || 0;
+  const extraAmount = extra ? parseFloat(extra.amount) || 0 : 0;
+  return { rent, extra: extraAmount, note: extra && extra.note ? String(extra.note) : '', total: rent + extraAmount };
+}
+
 function renderGovernance() {
   if (!db) return;
   const landlord = db.landlordLease || {}, fds = db.fixedDeposits || [];
-  const baseRent = parseFloat(landlord.baseRent) || 0, leaseMonths = landlord.months || {};
+  const leaseMonths = landlord.months || {};
   const paidCount = Object.values(leaseMonths).filter(v => parseFloat(v) > 0).length;
   setEl('lease-badge', `${paidCount}/12 paid`);
 
   const leaseList = document.getElementById('lease-list');
   if (leaseList) {
     leaseList.innerHTML = Object.keys(leaseMonths).sort().map(mKey => {
-      const paidAmt = parseFloat(leaseMonths[mKey]) || 0;
+      const paidAmt = parseFloat(leaseMonths[mKey]) || 0, due = leaseDue(landlord, mKey), baseRent = due.total;
       const isPaid = paidAmt >= baseRent && baseRent > 0, isPartial = paidAmt > 0 && paidAmt < baseRent;
       const chip = isPaid ? 'paid' : isPartial ? 'partial' : 'unpaid', chipLabel = isPaid ? 'PAID' : isPartial ? 'PARTIAL' : 'UNPAID';
       return `<div class="lease-row ${isPaid ? 'paid' : ''}">
-        <div><div class="lease-month">${fmtMonthName(mKey)}</div><div class="lease-amount">Due: ${fmtRs(baseRent)} · Paid: ${fmtRs(paidAmt)}</div></div>
+        <div><div class="lease-month">${fmtMonthName(mKey)}</div><div class="lease-amount">Due: ${fmtRs(baseRent)} · Paid: ${fmtRs(paidAmt)}</div>${due.extra ? `<div class="lease-amount">incl. ${fmtRs(due.extra)} ${escHtml(due.note || 'extra')}</div>` : ''}</div>
         <div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;">
           <span class="lease-chip ${chip}">${chipLabel}</span>
           <button onclick="editLeasePayment('${mKey}')" style="background:rgba(108,108,255,0.15);border:1px solid rgba(108,108,255,0.3);color:#9c9cff;font-size:10px;font-weight:600;padding:3px 8px;border-radius:6px;cursor:pointer;">Edit</button>
@@ -1560,12 +1570,12 @@ async function deleteLoan(idx) {
 
 function editLeasePayment(mKey) {
   const current = parseFloat((db.landlordLease.months || {})[mKey]) || 0;
-  const baseRent = parseFloat(db.landlordLease.baseRent) || 0;
+  const baseRent = leaseDue(db.landlordLease, mKey).total;
   openModal(`
     <div style="text-align:center;margin-bottom:18px;">
       <div style="font-size:11px;font-weight:700;letter-spacing:1.5px;color:#7c7cff;margin-bottom:4px;">LEASE PAYMENT</div>
       <div style="font-size:18px;font-weight:800;color:#f0f0f5;">${fmtMonthName(mKey)}</div>
-      <div style="font-size:13px;color:#56566a;margin-top:4px;">Base Rent: ${fmtRs(baseRent)}</div>
+      <div style="font-size:13px;color:#56566a;margin-top:4px;">Due: ${fmtRs(baseRent)}</div>
     </div>
     <label style="font-size:11px;font-weight:700;letter-spacing:1px;color:#7c7cff;display:block;margin-bottom:6px;">AMOUNT PAID (Rs)</label>
     <input id="m-lease-amt" type="number" step="0.01" value="${current}" style="width:100%;box-sizing:border-box;background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.15);border-radius:10px;color:#f0f0f5;font-size:20px;font-weight:700;padding:12px 14px;outline:none;margin-bottom:6px;">

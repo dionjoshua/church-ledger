@@ -2926,6 +2926,16 @@ const modalFd = document.getElementById('modal-fd');
 const fdForm = document.getElementById('fd-form');
 const btnAddFd = document.getElementById('btn-add-fd');
 
+// What the landlord is owed for one month: the rent in force that month (the starting
+// rent, or the latest change on or before it) plus any one-time extra.
+function leaseDue(lease, mKey) {
+  const changes = lease.changes || {}, extra = (lease.extras || {})[mKey];
+  const from = Object.keys(changes).filter(k => k <= mKey).sort().pop();
+  const rent = parseFloat(from ? changes[from] : lease.baseRent) || 0;
+  const extraAmount = extra ? parseFloat(extra.amount) || 0 : 0;
+  return { rent, extra: extraAmount, note: extra && extra.note ? String(extra.note) : '', total: rent + extraAmount };
+}
+
 function renderGovernance() {
   if (!db) return;
   db.loansAndDeposits = db.loansAndDeposits || [];
@@ -2949,7 +2959,7 @@ function renderGovernance() {
   
   Object.keys(db.landlordLease.months).sort().forEach(mKey => {
     const amountPaid = parseFloat(db.landlordLease.months[mKey]) || 0;
-    const baseRent = parseFloat(db.landlordLease.baseRent) || 0;
+    const due = leaseDue(db.landlordLease, mKey), baseRent = due.total;
     const remaining = baseRent - amountPaid;
     
     const yr = mKey.substring(0, 4);
@@ -2963,6 +2973,12 @@ function renderGovernance() {
     
     const tdDue = document.createElement('td');
     tdDue.textContent = formatCurrency(baseRent);
+    if (due.extra) {
+      const why = document.createElement('div');
+      why.className = 'lease-why';
+      why.textContent = `incl. ${formatCurrency(due.extra)} ${due.note || 'extra'}`;
+      tdDue.appendChild(why);
+    }
     
     const tdPaid = document.createElement('td');
     const leaseMoved = amountPaid === 0 && window.Building && window.Building.tookOver(mKey);
@@ -3022,6 +3038,7 @@ function renderGovernance() {
     tr.appendChild(tdStatus);
     landlordLedgerBody.appendChild(tr);
   });
+  renderLeaseChanges();
   
   // Render Fixed Deposits
   fdVaultBody.innerHTML = '';
@@ -3163,6 +3180,80 @@ function renderGovernance() {
     });
   }
 }
+
+// ── Rent changes and one-time extras ──
+// Only what is due changes here; what was paid, and so every balance, stays as it is.
+const modalLease = document.getElementById('modal-lease');
+const leaseForm = document.getElementById('lease-form');
+const leaseKind = document.getElementById('lease-kind');
+const leaseMonth = document.getElementById('lease-month');
+const leaseAmount = document.getElementById('lease-amount');
+const leaseNote = document.getElementById('lease-note');
+
+function leaseMonthName(mKey) {
+  return new Date(parseInt(mKey.substring(0, 4)), parseInt(mKey.substring(5, 7)) - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+}
+
+function renderLeaseChanges() {
+  const list = document.getElementById('lease-changes'), lease = db.landlordLease;
+  list.innerHTML = '';
+  const add = (kind, mKey, text) => {
+    const li = document.createElement('li'), x = document.createElement('button');
+    li.textContent = text;
+    x.type = 'button';
+    x.textContent = '\u00d7';
+    x.setAttribute('aria-label', 'Remove: ' + text);
+    x.addEventListener('click', () => {
+      if (!confirm('Remove "' + text + '"? Payments and balances stay the same.')) return;
+      delete db.landlordLease[kind][mKey];
+      recalculateLedger();
+      renderGovernance();
+    });
+    li.appendChild(x);
+    list.appendChild(li);
+  };
+  Object.keys(lease.changes || {}).sort().forEach(m => add('changes', m, `${formatCurrency(parseFloat(lease.changes[m]) || 0)} a month from ${leaseMonthName(m)}`));
+  Object.keys(lease.extras || {}).sort().forEach(m => add('extras', m, `${formatCurrency(parseFloat(lease.extras[m].amount) || 0)} ${lease.extras[m].note || 'extra'}, ${leaseMonthName(m)} only`));
+  list.hidden = !list.children.length;
+}
+
+function showLeaseKind() {
+  const extra = leaseKind.value === 'extras';
+  document.getElementById('lease-month-label').textContent = extra ? 'Which month?' : 'From which month?';
+  document.getElementById('lease-amount-label').textContent = extra ? 'Extra amount (Rs)' : 'New monthly rent (Rs)';
+  document.getElementById('lease-note-group').hidden = !extra;
+}
+
+document.getElementById('btn-lease-change').addEventListener('click', () => {
+  if (!db || !db.landlordLease) return;
+  // every month on record, and a year ahead
+  const now = new Date(), months = new Set(Object.keys(db.landlordLease.months || {}));
+  for (let i = 0; i <= 12; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
+    months.add(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'));
+  }
+  leaseMonth.innerHTML = '';
+  [...months].sort().forEach(m => leaseMonth.add(new Option(leaseMonthName(m), m)));
+  leaseMonth.value = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+  leaseKind.value = 'changes';
+  leaseAmount.value = '';
+  leaseNote.value = '';
+  showLeaseKind();
+  modalLease.classList.add('active');
+});
+leaseKind.addEventListener('change', showLeaseKind);
+['modal-lease-close-x', 'modal-lease-cancel-btn'].forEach(id => document.getElementById(id).addEventListener('click', () => modalLease.classList.remove('active')));
+leaseForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const kind = leaseKind.value, amount = parseFloat(leaseAmount.value), m = leaseMonth.value;
+  if (!(amount > 0) || !m) return;
+  const lease = db.landlordLease;
+  if (!lease[kind]) lease[kind] = {};
+  lease[kind][m] = kind === 'extras' ? { amount, note: leaseNote.value.trim() } : amount;
+  modalLease.classList.remove('active');
+  recalculateLedger();
+  renderGovernance();
+});
 
 landlordBaseRent.addEventListener('change', (e) => {
   db.landlordLease.baseRent = Math.max(0, parseFloat(e.target.value) || 0);

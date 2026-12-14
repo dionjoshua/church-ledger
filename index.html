@@ -364,11 +364,15 @@
                   <div class="card-meta">BUILDING LEASE LEDGER</div>
                   <span class="sub-label">Monthly rent payments to the primary landlord</span>
                 </div>
-                <label class="inline-field">
-                  <span>Base rent</span>
-                  <input type="number" id="landlord-base-rent" class="field" placeholder="0.00">
-                </label>
+                <div class="lease-tools">
+                  <label class="inline-field">
+                    <span>Starting rent</span>
+                    <input type="number" id="landlord-base-rent" class="field" placeholder="0.00">
+                  </label>
+                  <button type="button" class="btn btn-quiet btn-sm" id="btn-lease-change">Rent change or extra</button>
+                </div>
               </div>
+              <ul class="lease-changes" id="lease-changes" hidden></ul>
               <div class="table-scroll">
                 <table class="roster-table">
                   <thead>
@@ -659,6 +663,42 @@
           <div class="modal-actions">
             <button type="button" class="btn btn-secondary" id="modal-fd-cancel-btn">Cancel</button>
             <button type="submit" class="btn btn-primary">Lock Capital</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <!-- POPUP MODAL: RENT CHANGE OR ONE-TIME EXTRA -->
+  <div class="modal-backdrop" id="modal-lease">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 class="modal-title">Rent change or extra</h3>
+        <button class="modal-close-btn" id="modal-lease-close-x" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="lease-form" class="modal-form">
+          <div class="form-group">
+            <label for="lease-kind">What happened?</label>
+            <select id="lease-kind">
+              <option value="changes">The monthly rent changed</option>
+              <option value="extras">A one-time extra charge</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="lease-month" id="lease-month-label">From which month?</label>
+            <select id="lease-month"></select>
+          </div>
+          <div class="form-group">
+            <label for="lease-amount" id="lease-amount-label">New monthly rent (Rs)</label>
+            <input type="number" id="lease-amount" min="0" step="0.01" placeholder="0.00" required>
+          </div>
+          <div class="form-group" id="lease-note-group" hidden>
+            <label for="lease-note">What was it for?</label>
+            <input type="text" id="lease-note" maxlength="60" placeholder="e.g. electricity">
+          </div>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-secondary" id="modal-lease-cancel-btn">Cancel</button>
+            <button type="submit" class="btn btn-primary">Save</button>
           </div>
         </form>
       </div>
