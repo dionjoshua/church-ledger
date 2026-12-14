@@ -990,6 +990,14 @@ td[colspan] { color: var(--muted); }
 .gov-head .card-meta { font-family: var(--display); font-size: 24px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); margin-bottom: 2px; }
 .gov-head .sub-label { font-size: 13.5px; }
 .inline-field { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 5px 0 16px; border-radius: 999px; background: var(--tile-2); font-size: 13px; font-weight: 700; color: var(--muted); }
+.lease-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lease-changes { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0 calc(var(--inset) - 6px) 14px; list-style: none; }
+.lease-changes[hidden] { display: none; }
+.lease-changes li { display: flex; align-items: center; gap: 4px; padding-left: 14px; border-radius: 18px; background: var(--tile-2); font-size: 13.5px; font-weight: 600; color: var(--text); }
+.lease-changes button { flex: none; width: 36px; height: 36px; border: none; background: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; }
+.lease-changes button:hover { color: var(--text); }
+.lease-why { margin-top: 3px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.form-group[hidden] { display: none; }
 .inline-field .field { width: 150px; height: 36px; border-radius: 999px; font-family: var(--mono); }
 
 /* ---------- Modals ---------- */
