@@ -248,6 +248,11 @@
             <h1 class="view-title" data-split>Ledger</h1>
           </div>
 
+          <div class="flow-switch-container bld-tabs ledger-tabs" id="ledger-tabs" role="group" aria-label="Which account">
+            <button type="button" class="flow-tab active" data-ledger="sundays" aria-pressed="true">Church ledger</button>
+            <button type="button" class="flow-tab" data-ledger="functions" aria-pressed="false">Functions</button>
+          </div>
+
           <div class="toolbar">
             <label class="search-pill">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
@@ -270,6 +275,9 @@
               <tbody id="grid-body"></tbody>
             </table>
           </div>
+
+          <!-- Filled in by functions.js -->
+          <div id="functions-root" class="bld-root"></div>
         </section>
 
         <!-- VIEW 3: RENTS -->
@@ -799,6 +807,7 @@
   <script src="building-plan.js"></script>
   <script src="building.js"></script>
   <script src="rents.js"></script>
+  <script src="functions.js"></script>
   <script src="vendor/gsap.min.js"></script>
   <script src="vendor/lenis.min.js"></script>
   <script src="ui-motion.js"></script>

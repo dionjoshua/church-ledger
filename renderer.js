@@ -869,6 +869,7 @@ function switchView(viewName) {
   } else if (viewName === 'governance') {
     renderGovernance();
   } else if (viewName === 'grid') {
+    if (window.Functions) window.Functions.showSundays();
     renderGrid();
   } else if (viewName === 'rents') {
     if (window.Rents) window.Rents.render();
@@ -2642,7 +2643,7 @@ function setupEventListeners() {
         db = result.data;
         const building = result.building || db.building;
         delete db.building;
-        if (building && activeProfile !== 'personal' && window.Building && confirm('This backup also has building and hotel records. Replace the current ones with them?\n\nChoose Cancel to keep your current building and hotel records.')) {
+        if (building && activeProfile !== 'personal' && window.Building && confirm('This backup also has building, hotel and function records. Replace the current ones with them?\n\nChoose Cancel to keep your current ones.')) {
           await window.Building.restore(building);
         }
         recalculateLedger();
