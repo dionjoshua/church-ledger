@@ -105,8 +105,8 @@
   }
   function saveLine() {
     var st = store.status, n = store.pending;
-    if (st.cloudEmpty) return '<div class="bld-notice"><span>The cloud copy of the building records is missing. This device still has them.</span>' + btn('resend', 'Send to the cloud') + '</div>';
-    if (n && st.denied) return '<div class="bld-notice"><span>The cloud refused to save the building records. Your changes are only on this device.</span>' + btn('retry', 'Try again') + '</div>';
+    if (st.cloudEmpty) return '<div class="bld-notice"><span>The cloud copy of these records is missing. This device still has them.</span>' + btn('resend', 'Send to the cloud') + '</div>';
+    if (n && st.denied) return '<div class="bld-notice"><span>The cloud refused to save this. Your changes are only on this device.</span>' + btn('retry', 'Try again') + '</div>';
     if (n && st.error) return '<div class="bld-notice"><span>' + n + (n === 1 ? ' change is' : ' changes are') + ' saved on this device only, waiting for the internet.</span>' + btn('retry', 'Try again') + '</div>';
     return '';
   }
@@ -1196,8 +1196,24 @@
     });
   }
 
+  // ── Shared with the Functions page (functions.js) ──────────────────────────
+  var kit = {
+    esc: esc, cash: cash, btn: btn, field: field, options: options, moneyInput: moneyInput, dateInput: dateInput, form: form, shortDay: shortDay, newId: newId,
+    openModal: function (title, html, onSubmit) { reopen = null; openModal(title, html, onSubmit); }, closeModal: closeModal, fail: fail, needMoney: needMoney, needDate: needDate,
+    paint: paint, save: save, saveLine: function () { return store ? saveLine() : ''; }, actions: ACTIONS, listen: function (n) { n.addEventListener('click', onClick); },
+    state: S, loaded: function () { return !!(store && store.status.loaded); }, failed: function () { return !!(store && store.status.error); }
+  };
+  function functionSheets() {
+    var s = S(), names = Object.keys(s.functions);
+    if (!names.length) return [];
+    return [{ name: 'Functions', rows: [].concat.apply([], C.list(s.functions).map(function (f) {
+      return C.functionLines(s, f.id).reverse().map(function (x) { return { 'Function': f.name, 'Date': x.date, 'Details': x.kind === 'move' ? (x.amount < 0 ? 'Moved to ' : 'Moved from ') + ((s.functions[x.other] || {}).name || 'another function') : x.note, 'Money in (Rs)': x.amount > 0 ? x.amount : 0, 'Money out (Rs)': x.amount < 0 ? -x.amount : 0 }; });
+    })) }];
+  }
+
   // ── What the rest of the app asks for ──────────────────────────────────────
   window.Building = {
+    kit: kit,
     start: start,
     render: render,
     // Has this month's rent moved to the building account? Months where the church
@@ -1208,17 +1224,18 @@
     showRooms: function () { if (ready() && Object.keys((db.settings && db.settings.tenantRates) || {}).length) { tab = 'before'; render(); } legacy.scrollIntoView({ block: 'center' }); },
     // The room of a church ledger tenant, for the Rents page
     placeName: function (id) { var u = store && !ready() ? room(placeOf(id)) : null; return u ? u.name : ''; },
-    backup: function () { return store && (ready() || Object.keys(S().units).length || Object.keys(S().areas).length) ? JSON.parse(JSON.stringify(S())) : undefined; },
+    backup: function () { return store && (ready() || Object.keys(S().units).length || Object.keys(S().areas).length || Object.keys(S().functions).length) ? JSON.parse(JSON.stringify(S())) : undefined; },
     restore: function (raw) { return store ? store.replaceAll(raw) : Promise.resolve(false); },
     sheets: function () {
-      if (!ready()) return [];
+      if (!store) return [];
+      if (!ready()) return functionSheets();
       var s = S(), now = C.monthOf(C.today());
       return [
         { name: 'Building Account', rows: C.movements(s).reverse().map(function (x) { var d = describe(x); return { 'Date': x.date, 'Details': d[0], 'Type': d[1], 'Amount (Rs)': x.amount }; }) },
         { name: 'Building Rent', rows: [].concat.apply([], C.list(s.tenancies).map(function (t) { return C.rentMonths(s, t, now).map(function (r) { return { 'Month': r.month, 'Shop / Room': unitName(t.unitId), 'Tenant': t.tenant, 'Rent (Rs)': r.due, 'Paid (Rs)': r.paid, 'Left (Rs)': r.left }; }); })) },
         { name: 'Deposits', rows: C.list(s.tenancies).map(function (t) { return { 'Tenant': t.tenant, 'Shop / Room': unitName(t.unitId), 'Deposit Held (Rs)': C.depositHeld(s, t.id) }; }) },
         { name: 'Hotel Bookings', rows: C.list(s.bookings).sort(function (a, b) { return a.in < b.in ? -1 : 1; }).map(function (b) { return { 'Guest': b.guest, 'Room': unitName(b.unitId), 'Arrives': b.in, 'Leaves': b.out, 'Nights': C.nights(b.in, b.out), 'Total (Rs)': C.bookingTotal(b), 'Paid (Rs)': C.bookingPaid(s, b.id), 'Owes (Rs)': C.bookingOwed(s, b), 'Status': C.stage(b, C.today()), 'Note': b.note || '' }; }) }
-      ];
+      ].concat(functionSheets());
     }
   };
 })();

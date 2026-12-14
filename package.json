@@ -47,6 +47,7 @@
       "building-plan.js",
       "building.js",
       "rents.js",
+      "functions.js",
       "xlsx.full.min.js",
       "ui-motion.js",
       "ui-3d-toys.js",

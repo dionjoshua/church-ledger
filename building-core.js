@@ -21,12 +21,14 @@
  *   bookingPays  {bookingId, amount (negative = refund), date}
  *   entries      {kind: cost|income, category, description, amount, date, month}
  *   transfers    {dir: toChurch|fromChurch, amount, date, week}
+ *   functions    {name, date (optional), finished: date} a church programme with its own money (functions.js)
+ *   functionMoney {functionId, kind: in|out|move, note, amount, date, to: the other function when moved}
  *   settings     {startMonth, openingBalance, landlordRates: {month: amount}}
  */
 (function (global) {
   'use strict';
 
-  var COLLECTIONS = ['units', 'tenancies', 'rents', 'deposits', 'bookings', 'bookingPays', 'entries', 'transfers', 'places', 'areas', 'floors', 'settings'];
+  var COLLECTIONS = ['units', 'tenancies', 'rents', 'deposits', 'bookings', 'bookingPays', 'entries', 'transfers', 'places', 'areas', 'floors', 'functions', 'functionMoney', 'settings'];
 
   // ── Helpers ────────────────────────────────────────────────────────────────
   function money(v) { var n = Math.round((parseFloat(v) || 0) * 100) / 100; return n === 0 ? 0 : n; }
@@ -387,6 +389,23 @@
     landlordMonth: landlordMonth, landlordOwed: landlordOwed, movements: movements, balance: balance, statement: statement
   };
 
+  // ── Functions: money given for a programme and spent on it ─────────────────
+  // Newest first, with money out as a minus. Moved money appears in both functions.
+  Calc.functionLines = function (s, id) {
+    var out = [];
+    list(s.functionMoney).forEach(function (m) {
+      var line = function (amount, other) { out.push({ id: m.id, kind: m.kind, note: m.note || '', date: m.date, amount: money(amount), other: other }); };
+      if (m.functionId === id) line(m.kind === 'in' ? m.amount : -m.amount, m.to);
+      else if (m.kind === 'move' && m.to === id) line(m.amount, m.functionId);
+    });
+    return out.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1; });
+  };
+  Calc.functionTotals = function (s, id) {
+    var lines = Calc.functionLines(s, id);
+    var given = sum(lines, function (x) { return Math.max(0, x.amount); }), spent = sum(lines, function (x) { return Math.max(0, -x.amount); });
+    return { given: given, spent: spent, left: money(given - spent) };
+  };
+
   // ── Cloud storage ──────────────────────────────────────────────────────────
   // Changes go into a queue kept on this device, then to the cloud as one
   // all-or-nothing update. Offline, they wait and are sent later.
@@ -443,7 +462,7 @@
       if (pulling) return pulling;
       pulling = flush().then(function () { return request('GET'); }).then(function (raw) {
         status.error = '';
-        var hadData = !!state.settings.startMonth || Object.keys(state.units).length > 0 || Object.keys(state.areas).length > 0;
+        var hadData = !!state.settings.startMonth || Object.keys(state.units).length > 0 || Object.keys(state.areas).length > 0 || Object.keys(state.functions).length > 0;
         status.loaded = true;
         // The cloud copy vanished but this device still has one: keep it and say so.
         if (!raw && hadData && !Object.keys(queue).length) { status.cloudEmpty = true; onChange('status'); return true; }
@@ -478,6 +497,9 @@
 
     function replaceAll(raw) {
       var s = normalise(raw);
+      // A backup made before functions existed says nothing about them: keep what is here
+      var keep = raw && !raw.functions && !raw.functionMoney ? ['functions', 'functionMoney'] : [];
+      keep.forEach(function (c) { s[c] = state[c]; });
       queue = {};
       return save(COLLECTIONS.map(function (c) { return [c, Object.keys(s[c]).length ? s[c] : null]; }));
     }
